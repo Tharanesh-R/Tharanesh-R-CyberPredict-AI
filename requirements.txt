@@ -1,0 +1,29 @@
+# Core scientific & ML stack
+numpy>=2.0.0
+pandas>=2.2.0
+scipy>=1.14.0
+scikit-learn>=1.5.0
+joblib>=1.4.0
+matplotlib>=3.8.0
+
+# PyTorch CPU-only (already installed at user site-packages: torch 2.14.1+cpu)
+# For a fresh install without CUDA bloat:
+#   pip install --extra-index-url https://download.pytorch.org/whl/cpu "torch>=2.2.0"
+torch>=2.2.0
+
+# Gradient boosting & explainability (verified inside .venv on Python 3.14.8)
+xgboost>=3.0.0
+shap>=0.50.0
+
+# API & server (FastAPI + Uvicorn + WebSockets)
+fastapi>=0.115.0
+uvicorn>=0.30.0
+pydantic>=2.7.0
+python-multipart>=0.0.9
+
+# Packet metadata / optional PCAP extraction
+scapy>=2.5.0
+
+# Testing
+pytest>=8.0.0
+httpx>=0.27.0

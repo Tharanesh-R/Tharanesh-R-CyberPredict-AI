@@ -1,0 +1,46 @@
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Node
+node_modules/
+dist/
+
+# IDE
+.vscode/
+.idea/
+
+# Generated data and captures
+datasets/custom/raw/
+*.pcap
+*.pcapng
+
+# Logs
+*.log
+
+# Private / large dataset files - do not upload
+**/train_test_network.csv
+**/OneDrive_1-17-12-2026.zip
+**/MachineLearningCSV(1).zip
+**/MachineLearningCSV.VQC-vg29.zip.part
+**/MachineLearningCSV.zip
+**/GeneratedLabelledFlows.zip
+**/archive.zip
+
+# Large processed datasets
+datasets/processed/cicids2017/cicids2017_flows_sample.csv
+datasets/processed/ton_iot/ton_iot_clean.csv
+
+# Never upload datasets
+datasets/
+
+# TypeScript build cache
+*.tsbuildinfo

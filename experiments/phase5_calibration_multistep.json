@@ -1,0 +1,510 @@
+{
+  "phase": 5,
+  "method": "Temperature scaling (Platt-style scalar T minimized on validation NLL)",
+  "selected_cross_day_model": "gru",
+  "selected_within_block_model": "transformer",
+  "cross_day_calibration": {
+    "gru": {
+      "temperature": 0.6847,
+      "uncalibrated_brier": 0.267229,
+      "calibrated_brier": 0.294763,
+      "uncalibrated_ece": 0.17606,
+      "calibrated_ece": 0.245299,
+      "reliability_uncal": [
+        {
+          "bin_low": 0.1,
+          "bin_high": 0.2,
+          "mean_predicted_prob": 0.1641,
+          "observed_frequency": 0.3313,
+          "count": 163
+        },
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "mean_predicted_prob": 0.2468,
+          "observed_frequency": 0.4524,
+          "count": 168
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "mean_predicted_prob": 0.3444,
+          "observed_frequency": 0.4359,
+          "count": 78
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "mean_predicted_prob": 0.4569,
+          "observed_frequency": 0.4889,
+          "count": 45
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "mean_predicted_prob": 0.5174,
+          "observed_frequency": 1.0,
+          "count": 25
+        }
+      ],
+      "reliability_cal": [
+        {
+          "bin_low": 0.0,
+          "bin_high": 0.1,
+          "mean_predicted_prob": 0.0793,
+          "observed_frequency": 0.3594,
+          "count": 128
+        },
+        {
+          "bin_low": 0.1,
+          "bin_high": 0.2,
+          "mean_predicted_prob": 0.1473,
+          "observed_frequency": 0.4246,
+          "count": 179
+        },
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "mean_predicted_prob": 0.243,
+          "observed_frequency": 0.3562,
+          "count": 73
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "mean_predicted_prob": 0.3345,
+          "observed_frequency": 0.5263,
+          "count": 38
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "mean_predicted_prob": 0.453,
+          "observed_frequency": 0.5,
+          "count": 36
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "mean_predicted_prob": 0.5254,
+          "observed_frequency": 1.0,
+          "count": 25
+        }
+      ]
+    },
+    "lstm": {
+      "temperature": 0.8316,
+      "uncalibrated_brier": 0.289229,
+      "calibrated_brier": 0.30712,
+      "uncalibrated_ece": 0.217715,
+      "calibrated_ece": 0.257701,
+      "reliability_uncal": [
+        {
+          "bin_low": 0.1,
+          "bin_high": 0.2,
+          "mean_predicted_prob": 0.1606,
+          "observed_frequency": 0.3787,
+          "count": 272
+        },
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "mean_predicted_prob": 0.2389,
+          "observed_frequency": 0.4681,
+          "count": 141
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "mean_predicted_prob": 0.3468,
+          "observed_frequency": 0.6863,
+          "count": 51
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "mean_predicted_prob": 0.4303,
+          "observed_frequency": 0.4667,
+          "count": 15
+        }
+      ],
+      "reliability_cal": [
+        {
+          "bin_low": 0.0,
+          "bin_high": 0.1,
+          "mean_predicted_prob": 0.0944,
+          "observed_frequency": 0.5476,
+          "count": 42
+        },
+        {
+          "bin_low": 0.1,
+          "bin_high": 0.2,
+          "mean_predicted_prob": 0.1403,
+          "observed_frequency": 0.3619,
+          "count": 315
+        },
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "mean_predicted_prob": 0.239,
+          "observed_frequency": 0.5915,
+          "count": 71
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "mean_predicted_prob": 0.3429,
+          "observed_frequency": 0.6429,
+          "count": 42
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "mean_predicted_prob": 0.4335,
+          "observed_frequency": 0.5556,
+          "count": 9
+        }
+      ]
+    },
+    "transformer": {
+      "temperature": 0.5358,
+      "uncalibrated_brier": 0.258269,
+      "calibrated_brier": 0.301535,
+      "uncalibrated_ece": 0.128189,
+      "calibrated_ece": 0.243337,
+      "reliability_uncal": [
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "mean_predicted_prob": 0.2666,
+          "observed_frequency": 0.3032,
+          "count": 155
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "mean_predicted_prob": 0.3468,
+          "observed_frequency": 0.5121,
+          "count": 207
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "mean_predicted_prob": 0.4426,
+          "observed_frequency": 0.4412,
+          "count": 102
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "mean_predicted_prob": 0.5203,
+          "observed_frequency": 0.8667,
+          "count": 15
+        }
+      ],
+      "reliability_cal": [
+        {
+          "bin_low": 0.0,
+          "bin_high": 0.1,
+          "mean_predicted_prob": 0.0914,
+          "observed_frequency": 0.5417,
+          "count": 24
+        },
+        {
+          "bin_low": 0.1,
+          "bin_high": 0.2,
+          "mean_predicted_prob": 0.153,
+          "observed_frequency": 0.3094,
+          "count": 181
+        },
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "mean_predicted_prob": 0.2462,
+          "observed_frequency": 0.5461,
+          "count": 141
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "mean_predicted_prob": 0.3395,
+          "observed_frequency": 0.3562,
+          "count": 73
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "mean_predicted_prob": 0.4549,
+          "observed_frequency": 0.5778,
+          "count": 45
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "mean_predicted_prob": 0.5332,
+          "observed_frequency": 0.8571,
+          "count": 14
+        },
+        {
+          "bin_low": 0.6,
+          "bin_high": 0.7,
+          "mean_predicted_prob": 0.6022,
+          "observed_frequency": 1.0,
+          "count": 1
+        }
+      ]
+    }
+  },
+  "within_block_calibration": {
+    "gru": {
+      "temperature": 6.7207,
+      "uncalibrated_brier": 0.058036,
+      "calibrated_brier": 0.091566,
+      "uncalibrated_ece": 0.056763,
+      "calibrated_ece": 0.217073,
+      "reliability_uncal": [
+        {
+          "bin_low": 0.0,
+          "bin_high": 0.1,
+          "mean_predicted_prob": 0.0045,
+          "observed_frequency": 0.0588,
+          "count": 459
+        },
+        {
+          "bin_low": 0.1,
+          "bin_high": 0.2,
+          "mean_predicted_prob": 0.1197,
+          "observed_frequency": 0.5,
+          "count": 4
+        }
+      ],
+      "reliability_cal": [
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "mean_predicted_prob": 0.2679,
+          "observed_frequency": 0.0127,
+          "count": 394
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "mean_predicted_prob": 0.3443,
+          "observed_frequency": 0.3448,
+          "count": 58
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "mean_predicted_prob": 0.4146,
+          "observed_frequency": 0.3636,
+          "count": 11
+        }
+      ]
+    },
+    "lstm": {
+      "temperature": 2.1903,
+      "uncalibrated_brier": 0.083408,
+      "calibrated_brier": 0.129583,
+      "uncalibrated_ece": 0.125848,
+      "calibrated_ece": 0.265995,
+      "reliability_uncal": [
+        {
+          "bin_low": 0.1,
+          "bin_high": 0.2,
+          "mean_predicted_prob": 0.1347,
+          "observed_frequency": 0.0579,
+          "count": 363
+        },
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "mean_predicted_prob": 0.2372,
+          "observed_frequency": 0.0,
+          "count": 31
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "mean_predicted_prob": 0.3499,
+          "observed_frequency": 0.037,
+          "count": 27
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "mean_predicted_prob": 0.4652,
+          "observed_frequency": 0.0,
+          "count": 13
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "mean_predicted_prob": 0.5418,
+          "observed_frequency": 0.0,
+          "count": 11
+        },
+        {
+          "bin_low": 0.6,
+          "bin_high": 0.7,
+          "mean_predicted_prob": 0.6378,
+          "observed_frequency": 0.4545,
+          "count": 11
+        },
+        {
+          "bin_low": 0.7,
+          "bin_high": 0.8,
+          "mean_predicted_prob": 0.7672,
+          "observed_frequency": 0.2857,
+          "count": 7
+        }
+      ],
+      "reliability_cal": [
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "mean_predicted_prob": 0.2874,
+          "observed_frequency": 0.0269,
+          "count": 223
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "mean_predicted_prob": 0.3259,
+          "observed_frequency": 0.0882,
+          "count": 170
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "mean_predicted_prob": 0.4462,
+          "observed_frequency": 0.0244,
+          "count": 41
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "mean_predicted_prob": 0.5418,
+          "observed_frequency": 0.2273,
+          "count": 22
+        },
+        {
+          "bin_low": 0.6,
+          "bin_high": 0.7,
+          "mean_predicted_prob": 0.633,
+          "observed_frequency": 0.2857,
+          "count": 7
+        }
+      ]
+    },
+    "transformer": {
+      "temperature": 4.4111,
+      "uncalibrated_brier": 0.05639,
+      "calibrated_brier": 0.091287,
+      "uncalibrated_ece": 0.050091,
+      "calibrated_ece": 0.212841,
+      "reliability_uncal": [
+        {
+          "bin_low": 0.0,
+          "bin_high": 0.1,
+          "mean_predicted_prob": 0.0099,
+          "observed_frequency": 0.0498,
+          "count": 442
+        },
+        {
+          "bin_low": 0.1,
+          "bin_high": 0.2,
+          "mean_predicted_prob": 0.108,
+          "observed_frequency": 0.0,
+          "count": 3
+        },
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "mean_predicted_prob": 0.2654,
+          "observed_frequency": 0.0,
+          "count": 1
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "mean_predicted_prob": 0.3557,
+          "observed_frequency": 0.0,
+          "count": 2
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "mean_predicted_prob": 0.442,
+          "observed_frequency": 1.0,
+          "count": 2
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "mean_predicted_prob": 0.5452,
+          "observed_frequency": 0.5,
+          "count": 2
+        },
+        {
+          "bin_low": 0.6,
+          "bin_high": 0.7,
+          "mean_predicted_prob": 0.6405,
+          "observed_frequency": 0.25,
+          "count": 4
+        },
+        {
+          "bin_low": 0.7,
+          "bin_high": 0.8,
+          "mean_predicted_prob": 0.7581,
+          "observed_frequency": 0.25,
+          "count": 4
+        },
+        {
+          "bin_low": 0.8,
+          "bin_high": 0.9,
+          "mean_predicted_prob": 0.8705,
+          "observed_frequency": 0.6667,
+          "count": 3
+        }
+      ],
+      "reliability_cal": [
+        {
+          "bin_low": 0.2,
+          "bin_high": 0.3,
+          "mean_predicted_prob": 0.2487,
+          "observed_frequency": 0.0214,
+          "count": 420
+        },
+        {
+          "bin_low": 0.3,
+          "bin_high": 0.4,
+          "mean_predicted_prob": 0.3409,
+          "observed_frequency": 0.52,
+          "count": 25
+        },
+        {
+          "bin_low": 0.4,
+          "bin_high": 0.5,
+          "mean_predicted_prob": 0.4698,
+          "observed_frequency": 0.4,
+          "count": 5
+        },
+        {
+          "bin_low": 0.5,
+          "bin_high": 0.6,
+          "mean_predicted_prob": 0.5461,
+          "observed_frequency": 0.2727,
+          "count": 11
+        },
+        {
+          "bin_low": 0.6,
+          "bin_high": 0.7,
+          "mean_predicted_prob": 0.6119,
+          "observed_frequency": 1.0,
+          "count": 2
+        }
+      ]
+    }
+  }
+}

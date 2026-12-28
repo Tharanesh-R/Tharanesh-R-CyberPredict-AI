@@ -1,0 +1,283 @@
+{
+  "version": "MITRE ATT&CK Enterprise v15 (offline subset for supported network behaviours)",
+  "mappings": [
+    {
+      "attack_category": "PortScan",
+      "stage": "Reconnaissance",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1046",
+      "technique_name": "Network Service Discovery",
+      "tactic": "Discovery",
+      "required_indicators": [
+        "Elevated unique_dst_ports (>20/min)",
+        "High dst_port_entropy (>2.5 bits)",
+        "Short flow duration with high RST/SYN flag ratio"
+      ],
+      "limitations": "High port fan-out can also occur during legitimate vulnerability scanning or P2P traffic."
+    },
+    {
+      "attack_category": "scanning",
+      "stage": "Reconnaissance",
+      "dataset": "ToN-IoT",
+      "technique_id": "T1046",
+      "technique_name": "Network Service Discovery",
+      "tactic": "Discovery",
+      "required_indicators": [
+        "Repeated connection attempts (conn_state REJ/S0)",
+        "Diverse destination ports across host"
+      ],
+      "limitations": "ToN-IoT provides static flow labels without timestamps; technique mapping reflects observed behaviour only."
+    },
+    {
+      "attack_category": "FTP - Patator",
+      "stage": "BruteForce",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1110",
+      "technique_name": "Brute Force",
+      "tactic": "Credential Access",
+      "required_indicators": [
+        "Repeated TCP flows targeting well-known auth port (FTP 21)",
+        "Consistent small packet sizes and PSH/ACK exchanges"
+      ],
+      "limitations": "Flow-level metadata cannot confirm whether any credential attempt succeeded."
+    },
+    {
+      "attack_category": "SSH - Patator",
+      "stage": "BruteForce",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1110",
+      "technique_name": "Brute Force",
+      "tactic": "Credential Access",
+      "required_indicators": [
+        "Repeated TCP flows targeting port 22 (SSH)",
+        "High well_known_port_ratio with repeated short sessions"
+      ],
+      "limitations": "Encrypted SSH payload prevents distinguishing password guessing from automated health checks without auth logs."
+    },
+    {
+      "attack_category": "password",
+      "stage": "BruteForce",
+      "dataset": "ToN-IoT",
+      "technique_id": "T1110",
+      "technique_name": "Brute Force",
+      "tactic": "Credential Access",
+      "required_indicators": [
+        "Repeated authentication-service connections",
+        "High src_pkts/dst_pkts symmetry on auth ports"
+      ],
+      "limitations": "Static dataset without temporal sequence evidence."
+    },
+    {
+      "attack_category": "DoS Hulk",
+      "stage": "DoS_DDoS",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1499",
+      "technique_name": "Endpoint Denial of Service",
+      "tactic": "Impact",
+      "required_indicators": [
+        "Sudden spike in flow_count and flow_packets_s",
+        "Repeated HTTP-port flows with elevated fwd_bytes and short IAT"
+      ],
+      "limitations": "Flash crowds or heavy legitimate load tests can exhibit elevated flow rates."
+    },
+    {
+      "attack_category": "DoS GoldenEye",
+      "stage": "DoS_DDoS",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1499",
+      "technique_name": "Endpoint Denial of Service",
+      "tactic": "Impact",
+      "required_indicators": [
+        "Elevated concurrent HTTP flows with high packet rates",
+        "Persistent TCP sessions with repeated headers"
+      ],
+      "limitations": "Flow features alone cannot inspect HTTP keep-alive header payloads."
+    },
+    {
+      "attack_category": "DoS slowloris",
+      "stage": "DoS_DDoS",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1499.001",
+      "technique_name": "OS Exhaustion Flood / Slow HTTP",
+      "tactic": "Impact",
+      "required_indicators": [
+        "Abnormally long flow_duration_mean",
+        "Large flow_iat_max with very low bytes per second"
+      ],
+      "limitations": "Long-lived idle legitimate keep-alive connections can partially resemble slowloris flows."
+    },
+    {
+      "attack_category": "DoS Slowhttptest",
+      "stage": "DoS_DDoS",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1499.001",
+      "technique_name": "OS Exhaustion Flood / Slow HTTP",
+      "tactic": "Impact",
+      "required_indicators": [
+        "Extended flow duration with low throughput",
+        "Elevated inter-arrival times and small TCP window sizes"
+      ],
+      "limitations": "Low-bandwidth clients on poor links may trigger similar timing signatures."
+    },
+    {
+      "attack_category": "DDoS",
+      "stage": "DoS_DDoS",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1498",
+      "technique_name": "Network Denial of Service",
+      "tactic": "Impact",
+      "required_indicators": [
+        "Extreme surge in flow_count and flow_bytes_s",
+        "Concentrated traffic toward narrow destination ports (low dst_port_entropy)",
+        "High fwd_bwd_pkt_ratio"
+      ],
+      "limitations": "In CIC-IDS2017, DDoS occurs in a single Friday afternoon window following PortScan."
+    },
+    {
+      "attack_category": "ddos",
+      "stage": "DoS_DDoS",
+      "dataset": "ToN-IoT",
+      "technique_id": "T1498",
+      "technique_name": "Network Denial of Service",
+      "tactic": "Impact",
+      "required_indicators": [
+        "High packet rate with concentrated dst_port",
+        "Abnormal src_bytes/dst_bytes asymmetry"
+      ],
+      "limitations": "Static ToN-IoT records lack timestamps for escalation forecasting."
+    },
+    {
+      "attack_category": "dos",
+      "stage": "DoS_DDoS",
+      "dataset": "ToN-IoT",
+      "technique_id": "T1499",
+      "technique_name": "Endpoint Denial of Service",
+      "tactic": "Impact",
+      "required_indicators": [
+        "High flow volume and short connection duration",
+        "Elevated packets per second"
+      ],
+      "limitations": "Static ToN-IoT records lack timestamps."
+    },
+    {
+      "attack_category": "Web Attack - Brute Force",
+      "stage": "WebAttack",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1110",
+      "technique_name": "Brute Force",
+      "tactic": "Credential Access",
+      "required_indicators": [
+        "Repeated HTTP/HTTPS flows to web service port",
+        "High PSH flag rate and uniform payload sizes"
+      ],
+      "limitations": "Cannot inspect HTTP status codes (e.g., 401/403) inside encrypted or flow-only CIC-IDS2017 records."
+    },
+    {
+      "attack_category": "Web Attack - XSS",
+      "stage": "WebAttack",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1190",
+      "technique_name": "Exploit Public-Facing Application",
+      "tactic": "Initial Access",
+      "required_indicators": [
+        "Web-port flows with elevated forward payload variance",
+        "Irregular PSH/ACK bursts"
+      ],
+      "limitations": "XSS requires HTTP URI/body inspection for definitive confirmation; flow metadata alone has moderate precision."
+    },
+    {
+      "attack_category": "Web Attack - Sql Injection",
+      "stage": "WebAttack",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1190",
+      "technique_name": "Exploit Public-Facing Application",
+      "tactic": "Initial Access",
+      "required_indicators": [
+        "Asymmetric web request/response packet sizes"
+      ],
+      "limitations": "CRITICAL: Only 21 flows exist in CIC-IDS2017. Statistical evidence is insufficient for reliable automated forecasting."
+    },
+    {
+      "attack_category": "Heartbleed",
+      "stage": "WebAttack",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1190",
+      "technique_name": "Exploit Public-Facing Application",
+      "tactic": "Initial Access",
+      "required_indicators": [
+        "Very large backward byte response relative to tiny forward request on port 444"
+      ],
+      "limitations": "CRITICAL: Only 11 flows exist in CIC-IDS2017. Insufficient sample size for forecasting."
+    },
+    {
+      "attack_category": "Bot",
+      "stage": "Bot_Infiltration",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1071",
+      "technique_name": "Application Layer Protocol",
+      "tactic": "Command and Control",
+      "required_indicators": [
+        "Periodic beaconing flows with regular flow_iat_mean",
+        "Consistent packet lengths over non-standard port"
+      ],
+      "limitations": "Legitimate telemetry agents and heartbeats can mimic periodic C2 beaconing."
+    },
+    {
+      "attack_category": "Infiltration",
+      "stage": "Bot_Infiltration",
+      "dataset": "CIC-IDS2017",
+      "technique_id": "T1021",
+      "technique_name": "Remote Services",
+      "tactic": "Lateral Movement",
+      "required_indicators": [
+        "Unusual internal-to-internal high-volume flows",
+        "Elevated active_mean and backward byte counts"
+      ],
+      "limitations": "CRITICAL: Only 36 flows exist in CIC-IDS2017. Insufficient evidence for reliable multi-step forecasting."
+    },
+    {
+      "attack_category": "backdoor",
+      "stage": "Bot_Infiltration",
+      "dataset": "ToN-IoT",
+      "technique_id": "T1505.003",
+      "technique_name": "Server Software Component / Backdoor",
+      "tactic": "Persistence",
+      "required_indicators": [
+        "Long-duration sessions on unusual ports (e.g., 4444)",
+        "High src_bytes/dst_bytes command exchange"
+      ],
+      "limitations": "Static ToN-IoT dataset only; no host process telemetry included."
+    },
+    {
+      "attack_category": "mitm",
+      "stage": "Bot_Infiltration",
+      "dataset": "ToN-IoT",
+      "technique_id": "T1557",
+      "technique_name": "Adversary-in-the-Middle",
+      "tactic": "Credential Access",
+      "required_indicators": [
+        "Anomalous SSL/TLS negotiation or ARP/DNS relay indicators"
+      ],
+      "limitations": "Only 1,041 deduplicated flows in ToN-IoT; static detection only."
+    },
+    {
+      "attack_category": "ransomware",
+      "stage": "WebAttack",
+      "dataset": "ToN-IoT",
+      "technique_id": "T1486",
+      "technique_name": "Data Encrypted for Impact",
+      "tactic": "Impact",
+      "required_indicators": [
+        "Elevated SMB/file-service or anomalous payload transfer patterns"
+      ],
+      "limitations": "Network flow data alone cannot observe local disk encryption; host EDR correlation is required."
+    }
+  ],
+  "stage_summary_map": {
+    "Reconnaissance": ["T1046"],
+    "BruteForce": ["T1110"],
+    "DoS_DDoS": ["T1498", "T1499", "T1499.001"],
+    "WebAttack": ["T1190", "T1110", "T1486"],
+    "Bot_Infiltration": ["T1071", "T1021", "T1505.003", "T1557"]
+  }
+}

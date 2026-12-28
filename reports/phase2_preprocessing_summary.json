@@ -1,0 +1,552 @@
+{
+  "phase": 2,
+  "runtime_seconds": 148.41,
+  "peak_rss_mb": 540.71,
+  "cicids2017": {
+    "dataset": "CIC-IDS2017 (GeneratedLabelledFlows.zip - TrafficLabelling)",
+    "source_path": "/home/chozhan/Desktop/New Folder/GeneratedLabelledFlows.zip",
+    "is_temporal_suitable": true,
+    "temporal_resolution": "1min",
+    "forecast_horizon_steps": 5,
+    "total_raw_rows": 3119345,
+    "total_empty_rows_dropped": 288602,
+    "total_invalid_timestamp_rows": 0,
+    "total_valid_rows": 2830743,
+    "total_duplicate_flow_rows": 7383,
+    "total_benign_flows": 2273097,
+    "total_attack_flows": 557646,
+    "attack_rate": 0.196996,
+    "global_labels": {
+      "BENIGN": 2273097,
+      "DoS Hulk": 231073,
+      "PortScan": 158930,
+      "DDoS": 128027,
+      "DoS GoldenEye": 10293,
+      "FTP - Patator": 7938,
+      "SSH - Patator": 5897,
+      "DoS slowloris": 5796,
+      "DoS Slowhttptest": 5499,
+      "Bot": 1966,
+      "Web Attack - Brute Force": 1507,
+      "Web Attack - XSS": 652,
+      "Infiltration": 36,
+      "Web Attack - Sql Injection": 21,
+      "Heartbleed": 11
+    },
+    "global_stage_flow_counts": {
+      "Benign": 2273097,
+      "Reconnaissance": 158930,
+      "BruteForce": 13835,
+      "DoS_DDoS": 380688,
+      "WebAttack": 2191,
+      "Bot_Infiltration": 2002
+    },
+    "global_nan_counts": {
+      "Flow Bytes/s": 2867,
+      "Flow Packets/s": 2867
+    },
+    "global_inf_counts": {
+      "Flow Packets/s": 2867,
+      "Flow Bytes/s": 1509
+    },
+    "window_count": 2454,
+    "window_time_blocks": 5,
+    "window_attack_count": 520,
+    "window_benign_count": 1934,
+    "window_full_horizon_count": 2429,
+    "window_active_stage_counts": {
+      "Benign": 1934,
+      "Bot_Infiltration": 191,
+      "BruteForce": 127,
+      "DoS_DDoS": 96,
+      "WebAttack": 79,
+      "Reconnaissance": 27
+    },
+    "window_feature_columns": [
+      "flow_count",
+      "flow_duration_mean",
+      "flow_duration_std",
+      "flow_duration_max",
+      "flow_bytes_s_mean",
+      "flow_bytes_s_std",
+      "flow_bytes_s_max",
+      "flow_packets_s_mean",
+      "flow_packets_s_std",
+      "flow_packets_s_max",
+      "fwd_pkts_mean",
+      "fwd_pkts_std",
+      "fwd_pkts_max",
+      "bwd_pkts_mean",
+      "bwd_pkts_std",
+      "bwd_pkts_max",
+      "fwd_bytes_mean",
+      "fwd_bytes_std",
+      "fwd_bytes_max",
+      "bwd_bytes_mean",
+      "bwd_bytes_std",
+      "bwd_bytes_max",
+      "pkt_len_mean",
+      "pkt_len_std",
+      "pkt_len_max",
+      "avg_pkt_size_mean",
+      "avg_pkt_size_std",
+      "avg_pkt_size_max",
+      "flow_iat_mean_mean",
+      "flow_iat_mean_std",
+      "flow_iat_mean_max",
+      "flow_iat_max_mean",
+      "flow_iat_max_std",
+      "flow_iat_max_max",
+      "init_win_fwd_mean",
+      "init_win_fwd_std",
+      "init_win_fwd_max",
+      "init_win_bwd_mean",
+      "init_win_bwd_std",
+      "init_win_bwd_max",
+      "active_mean_mean",
+      "active_mean_std",
+      "active_mean_max",
+      "idle_mean_mean",
+      "idle_mean_std",
+      "idle_mean_max",
+      "down_up_ratio_mean",
+      "down_up_ratio_std",
+      "down_up_ratio_max",
+      "fwd_bwd_pkt_ratio",
+      "syn_rate",
+      "fin_rate",
+      "rst_rate",
+      "psh_rate",
+      "ack_rate",
+      "urg_rate",
+      "unique_src_ips",
+      "unique_dst_ips",
+      "unique_dst_ports",
+      "dst_port_entropy",
+      "well_known_port_ratio",
+      "tcp_ratio",
+      "udp_ratio"
+    ],
+    "flow_sample_rows": 182295,
+    "flow_ml_feature_columns": [
+      "Destination Port",
+      "Protocol",
+      "Flow Duration",
+      "Total Fwd Packets",
+      "Total Backward Packets",
+      "Total Length of Fwd Packets",
+      "Total Length of Bwd Packets",
+      "Fwd Packet Length Max",
+      "Fwd Packet Length Min",
+      "Fwd Packet Length Mean",
+      "Fwd Packet Length Std",
+      "Bwd Packet Length Max",
+      "Bwd Packet Length Min",
+      "Bwd Packet Length Mean",
+      "Bwd Packet Length Std",
+      "Flow Bytes/s",
+      "Flow Packets/s",
+      "Flow IAT Mean",
+      "Flow IAT Std",
+      "Flow IAT Max",
+      "Flow IAT Min",
+      "Fwd IAT Total",
+      "Fwd IAT Mean",
+      "Fwd IAT Std",
+      "Fwd IAT Max",
+      "Fwd IAT Min",
+      "Bwd IAT Total",
+      "Bwd IAT Mean",
+      "Bwd IAT Std",
+      "Bwd IAT Max",
+      "Bwd IAT Min",
+      "Fwd PSH Flags",
+      "Bwd PSH Flags",
+      "Fwd URG Flags",
+      "Bwd URG Flags",
+      "Fwd Header Length",
+      "Bwd Header Length",
+      "Fwd Packets/s",
+      "Bwd Packets/s",
+      "Min Packet Length",
+      "Max Packet Length",
+      "Packet Length Mean",
+      "Packet Length Std",
+      "Packet Length Variance",
+      "FIN Flag Count",
+      "SYN Flag Count",
+      "RST Flag Count",
+      "PSH Flag Count",
+      "ACK Flag Count",
+      "URG Flag Count",
+      "CWE Flag Count",
+      "ECE Flag Count",
+      "Down/Up Ratio",
+      "Average Packet Size",
+      "Avg Fwd Segment Size",
+      "Avg Bwd Segment Size",
+      "Fwd Avg Bytes/Bulk",
+      "Fwd Avg Packets/Bulk",
+      "Fwd Avg Bulk Rate",
+      "Bwd Avg Bytes/Bulk",
+      "Bwd Avg Packets/Bulk",
+      "Bwd Avg Bulk Rate",
+      "Subflow Fwd Packets",
+      "Subflow Fwd Bytes",
+      "Subflow Bwd Packets",
+      "Subflow Bwd Bytes",
+      "Init_Win_bytes_forward",
+      "Init_Win_bytes_backward",
+      "act_data_pkt_fwd",
+      "min_seg_size_forward",
+      "Active Mean",
+      "Active Std",
+      "Active Max",
+      "Active Min",
+      "Idle Mean",
+      "Idle Std",
+      "Idle Max",
+      "Idle Min"
+    ],
+    "rare_class_limitations": {
+      "Heartbleed": "Only 11 flows in CIC-IDS2017; insufficient for reliable forecasting.",
+      "Web Attack - Sql Injection": "Only 21 flows in CIC-IDS2017; insufficient for reliable forecasting.",
+      "Infiltration": "Only 36 flows in CIC-IDS2017; insufficient for reliable forecasting.",
+      "mitm": "Only 1,043 flows in ToN-IoT; static detection only (no timestamps)."
+    },
+    "temporal_caveats": [
+      "Tue-Fri timestamps are minute-level only without seconds; 12h AM/PM marker was missing and deterministically restored (hours 1-5 -> 13-17).",
+      "Each day hosts distinct scripted attack scenarios (e.g., PortScan & DDoS occur only on Friday). Cross-day splits evaluate binary attack risk/intensity forecasting; multi-class stage forecasting requires within-session chronological splits.",
+      "Heartbleed (n=11), SQL Injection (n=21), and Infiltration (n=36) have insufficient counts for statistically reliable forecasting."
+    ],
+    "sessions": [
+      {
+        "session_id": 0,
+        "file": "Monday-WorkingHours.pcap_ISCX.csv",
+        "raw_rows": 529918,
+        "empty_rows_dropped": 0,
+        "invalid_timestamp_rows": 0,
+        "valid_rows": 529918,
+        "duplicate_flow_rows": 2224,
+        "duplicate_columns_dropped": 1,
+        "min_timestamp": "2017-07-03T08:55:58",
+        "max_timestamp": "2017-07-03T17:01:34",
+        "attack_rows": 0,
+        "benign_rows": 529918,
+        "labels": {
+          "BENIGN": 529918
+        },
+        "nan_counts": {
+          "Flow Bytes/s": 437,
+          "Flow Packets/s": 437
+        },
+        "inf_counts": {
+          "Flow Packets/s": 437,
+          "Flow Bytes/s": 373
+        }
+      },
+      {
+        "session_id": 1,
+        "file": "Tuesday-WorkingHours.pcap_ISCX.csv",
+        "raw_rows": 445909,
+        "empty_rows_dropped": 0,
+        "invalid_timestamp_rows": 0,
+        "valid_rows": 445909,
+        "duplicate_flow_rows": 1091,
+        "duplicate_columns_dropped": 1,
+        "min_timestamp": "2017-07-04T08:53:00",
+        "max_timestamp": "2017-07-04T17:00:00",
+        "attack_rows": 13835,
+        "benign_rows": 432074,
+        "labels": {
+          "BENIGN": 432074,
+          "FTP - Patator": 7938,
+          "SSH - Patator": 5897
+        },
+        "nan_counts": {
+          "Flow Bytes/s": 264,
+          "Flow Packets/s": 264
+        },
+        "inf_counts": {
+          "Flow Packets/s": 264,
+          "Flow Bytes/s": 63
+        }
+      },
+      {
+        "session_id": 2,
+        "file": "Wednesday-workingHours.pcap_ISCX.csv",
+        "raw_rows": 692703,
+        "empty_rows_dropped": 0,
+        "invalid_timestamp_rows": 0,
+        "valid_rows": 692703,
+        "duplicate_flow_rows": 1734,
+        "duplicate_columns_dropped": 1,
+        "min_timestamp": "2017-07-05T08:42:00",
+        "max_timestamp": "2017-07-05T17:10:00",
+        "attack_rows": 252672,
+        "benign_rows": 440031,
+        "labels": {
+          "BENIGN": 440031,
+          "DoS Hulk": 231073,
+          "DoS GoldenEye": 10293,
+          "DoS slowloris": 5796,
+          "DoS Slowhttptest": 5499,
+          "Heartbleed": 11
+        },
+        "nan_counts": {
+          "Flow Bytes/s": 1297,
+          "Flow Packets/s": 1297
+        },
+        "inf_counts": {
+          "Flow Packets/s": 1297,
+          "Flow Bytes/s": 289
+        }
+      },
+      {
+        "session_id": 3,
+        "file": "Thursday-WorkingHours-Morning-WebAttacks.pcap_ISCX.csv",
+        "raw_rows": 458968,
+        "empty_rows_dropped": 288602,
+        "invalid_timestamp_rows": 0,
+        "valid_rows": 170366,
+        "duplicate_flow_rows": 288,
+        "duplicate_columns_dropped": 1,
+        "min_timestamp": "2017-07-06T08:59:00",
+        "max_timestamp": "2017-07-06T12:59:00",
+        "attack_rows": 2180,
+        "benign_rows": 168186,
+        "labels": {
+          "BENIGN": 168186,
+          "Web Attack - Brute Force": 1507,
+          "Web Attack - XSS": 652,
+          "Web Attack - Sql Injection": 21
+        },
+        "nan_counts": {
+          "Flow Bytes/s": 135,
+          "Flow Packets/s": 135
+        },
+        "inf_counts": {
+          "Flow Packets/s": 135,
+          "Flow Bytes/s": 115
+        }
+      },
+      {
+        "session_id": 4,
+        "file": "Thursday-WorkingHours-Afternoon-Infilteration.pcap_ISCX.csv",
+        "raw_rows": 288602,
+        "empty_rows_dropped": 0,
+        "invalid_timestamp_rows": 0,
+        "valid_rows": 288602,
+        "duplicate_flow_rows": 1227,
+        "duplicate_columns_dropped": 1,
+        "min_timestamp": "2017-07-06T13:00:00",
+        "max_timestamp": "2017-07-06T17:04:00",
+        "attack_rows": 36,
+        "benign_rows": 288566,
+        "labels": {
+          "BENIGN": 288566,
+          "Infiltration": 36
+        },
+        "nan_counts": {
+          "Flow Bytes/s": 207,
+          "Flow Packets/s": 207
+        },
+        "inf_counts": {
+          "Flow Packets/s": 207,
+          "Flow Bytes/s": 189
+        }
+      },
+      {
+        "session_id": 5,
+        "file": "Friday-WorkingHours-Morning.pcap_ISCX.csv",
+        "raw_rows": 191033,
+        "empty_rows_dropped": 0,
+        "invalid_timestamp_rows": 0,
+        "valid_rows": 191033,
+        "duplicate_flow_rows": 393,
+        "duplicate_columns_dropped": 1,
+        "min_timestamp": "2017-07-07T08:59:00",
+        "max_timestamp": "2017-07-07T12:59:00",
+        "attack_rows": 1966,
+        "benign_rows": 189067,
+        "labels": {
+          "BENIGN": 189067,
+          "Bot": 1966
+        },
+        "nan_counts": {
+          "Flow Bytes/s": 122,
+          "Flow Packets/s": 122
+        },
+        "inf_counts": {
+          "Flow Packets/s": 122,
+          "Flow Bytes/s": 94
+        }
+      },
+      {
+        "session_id": 6,
+        "file": "Friday-WorkingHours-Afternoon-PortScan.pcap_ISCX.csv",
+        "raw_rows": 286467,
+        "empty_rows_dropped": 0,
+        "invalid_timestamp_rows": 0,
+        "valid_rows": 286467,
+        "duplicate_flow_rows": 346,
+        "duplicate_columns_dropped": 1,
+        "min_timestamp": "2017-07-07T13:00:00",
+        "max_timestamp": "2017-07-07T15:29:00",
+        "attack_rows": 158930,
+        "benign_rows": 127537,
+        "labels": {
+          "PortScan": 158930,
+          "BENIGN": 127537
+        },
+        "nan_counts": {
+          "Flow Bytes/s": 371,
+          "Flow Packets/s": 371
+        },
+        "inf_counts": {
+          "Flow Packets/s": 371,
+          "Flow Bytes/s": 356
+        }
+      },
+      {
+        "session_id": 7,
+        "file": "Friday-WorkingHours-Afternoon-DDos.pcap_ISCX.csv",
+        "raw_rows": 225745,
+        "empty_rows_dropped": 0,
+        "invalid_timestamp_rows": 0,
+        "valid_rows": 225745,
+        "duplicate_flow_rows": 80,
+        "duplicate_columns_dropped": 1,
+        "min_timestamp": "2017-07-07T15:30:00",
+        "max_timestamp": "2017-07-07T17:02:00",
+        "attack_rows": 128027,
+        "benign_rows": 97718,
+        "labels": {
+          "DDoS": 128027,
+          "BENIGN": 97718
+        },
+        "nan_counts": {
+          "Flow Bytes/s": 34,
+          "Flow Packets/s": 34
+        },
+        "inf_counts": {
+          "Flow Packets/s": 34,
+          "Flow Bytes/s": 30
+        }
+      }
+    ],
+    "outputs": {
+      "windows_csv": "/home/chozhan/Desktop/New Folder/CyberPredict-AI/datasets/processed/cicids2017/cicids2017_windows_1min.csv",
+      "flows_sample_csv": "/home/chozhan/Desktop/New Folder/CyberPredict-AI/datasets/processed/cicids2017/cicids2017_flows_sample.csv"
+    }
+  },
+  "ton_iot": {
+    "dataset": "ToN-IoT Network (train_test_network.csv)",
+    "source_path": "/home/chozhan/Desktop/New Folder/train_test_network.csv",
+    "is_temporal_suitable": false,
+    "ordering_warning": "No timestamp column exists. Only 9 label transitions occur across 211,043 rows (strictly block-sorted by attack category). Permitted ONLY for static detection, explainability, MITRE mapping, and cross-dataset evaluation.",
+    "raw_rows": 211043,
+    "raw_columns": 44,
+    "duplicates_removed": 20569,
+    "clean_rows": 190474,
+    "binary_label_counts": {
+      "1": 148434,
+      "0": 42040
+    },
+    "attack_type_counts": {
+      "normal": 42040,
+      "scanning": 20000,
+      "ddos": 19993,
+      "injection": 19964,
+      "password": 19861,
+      "dos": 18992,
+      "backdoor": 18711,
+      "xss": 15137,
+      "ransomware": 14735,
+      "mitm": 1041
+    },
+    "raw_dash_placeholder_counts": {
+      "ssl_subject": 211032,
+      "ssl_issuer": 211032,
+      "http_orig_mime_types": 211027,
+      "weird_addl": 210886,
+      "http_resp_mime_types": 210839,
+      "http_method": 210756,
+      "http_uri": 210756,
+      "http_user_agent": 210756,
+      "http_version": 210745,
+      "http_trans_depth": 210740,
+      "weird_name": 210687,
+      "weird_notice": 210687,
+      "ssl_version": 210642,
+      "ssl_cipher": 210642,
+      "ssl_resumed": 210642,
+      "ssl_established": 210642,
+      "dns_query": 176198,
+      "dns_AA": 176030,
+      "dns_RD": 176030,
+      "dns_RA": 176030
+    },
+    "post_conversion_numeric_nan_counts": {
+      "http_trans_depth": 190171
+    },
+    "excluded_columns": [
+      "src_ip",
+      "dst_ip",
+      "dns_query",
+      "ssl_subject",
+      "ssl_issuer",
+      "http_uri",
+      "http_user_agent",
+      "http_orig_mime_types",
+      "http_resp_mime_types",
+      "weird_addl",
+      "src_port"
+    ],
+    "numeric_feature_columns": [
+      "dst_port",
+      "duration",
+      "src_bytes",
+      "dst_bytes",
+      "missed_bytes",
+      "src_pkts",
+      "src_ip_bytes",
+      "dst_pkts",
+      "dst_ip_bytes",
+      "dns_qclass",
+      "dns_qtype",
+      "dns_rcode",
+      "http_trans_depth",
+      "http_request_body_len",
+      "http_response_body_len",
+      "http_status_code",
+      "bytes_per_sec",
+      "pkts_per_sec",
+      "src_dst_pkt_ratio",
+      "src_dst_byte_ratio",
+      "is_dns",
+      "is_http",
+      "is_ssl"
+    ],
+    "categorical_feature_columns": [
+      "proto",
+      "service",
+      "conn_state",
+      "dns_AA",
+      "dns_RD",
+      "dns_RA",
+      "dns_rejected",
+      "ssl_version",
+      "ssl_cipher",
+      "ssl_resumed",
+      "ssl_established",
+      "http_method",
+      "http_version",
+      "weird_name",
+      "weird_notice"
+    ],
+    "outputs": {
+      "clean_csv": "/home/chozhan/Desktop/New Folder/CyberPredict-AI/datasets/processed/ton_iot/ton_iot_clean.csv"
+    }
+  }
+}

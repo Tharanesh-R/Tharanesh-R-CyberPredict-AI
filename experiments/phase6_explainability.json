@@ -1,0 +1,913 @@
+{
+  "phase": 6,
+  "detection_model": "HistGradientBoosting",
+  "detection_shap_method": "SHAP TreeExplainer",
+  "n_detection_samples_explained": 300,
+  "global_detection_shap": [
+    {
+      "feature": "Destination Port",
+      "mean_abs_shap": 2.300916,
+      "relative_importance": 0.186877
+    },
+    {
+      "feature": "Protocol",
+      "mean_abs_shap": 1.520982,
+      "relative_importance": 0.123532
+    },
+    {
+      "feature": "Bwd Packet Length Min",
+      "mean_abs_shap": 1.287757,
+      "relative_importance": 0.10459
+    },
+    {
+      "feature": "Bwd Packet Length Std",
+      "mean_abs_shap": 0.859643,
+      "relative_importance": 0.069819
+    },
+    {
+      "feature": "Init_Win_bytes_backward",
+      "mean_abs_shap": 0.747101,
+      "relative_importance": 0.060678
+    },
+    {
+      "feature": "Init_Win_bytes_forward",
+      "mean_abs_shap": 0.568823,
+      "relative_importance": 0.046199
+    },
+    {
+      "feature": "Bwd Packet Length Mean",
+      "mean_abs_shap": 0.466746,
+      "relative_importance": 0.037908
+    },
+    {
+      "feature": "min_seg_size_forward",
+      "mean_abs_shap": 0.328213,
+      "relative_importance": 0.026657
+    },
+    {
+      "feature": "Min Packet Length",
+      "mean_abs_shap": 0.317963,
+      "relative_importance": 0.025824
+    },
+    {
+      "feature": "Packet Length Mean",
+      "mean_abs_shap": 0.30113,
+      "relative_importance": 0.024457
+    },
+    {
+      "feature": "Flow Duration",
+      "mean_abs_shap": 0.256603,
+      "relative_importance": 0.020841
+    },
+    {
+      "feature": "Fwd Header Length",
+      "mean_abs_shap": 0.217303,
+      "relative_importance": 0.017649
+    },
+    {
+      "feature": "Fwd IAT Total",
+      "mean_abs_shap": 0.189229,
+      "relative_importance": 0.015369
+    },
+    {
+      "feature": "Packet Length Std",
+      "mean_abs_shap": 0.185817,
+      "relative_importance": 0.015092
+    },
+    {
+      "feature": "Active Min",
+      "mean_abs_shap": 0.164079,
+      "relative_importance": 0.013326
+    },
+    {
+      "feature": "Bwd Packets/s",
+      "mean_abs_shap": 0.157716,
+      "relative_importance": 0.012809
+    },
+    {
+      "feature": "PSH Flag Count",
+      "mean_abs_shap": 0.147498,
+      "relative_importance": 0.01198
+    },
+    {
+      "feature": "Flow IAT Min",
+      "mean_abs_shap": 0.134705,
+      "relative_importance": 0.010941
+    },
+    {
+      "feature": "Total Fwd Packets",
+      "mean_abs_shap": 0.127769,
+      "relative_importance": 0.010377
+    },
+    {
+      "feature": "Fwd Packet Length Std",
+      "mean_abs_shap": 0.123809,
+      "relative_importance": 0.010056
+    }
+  ],
+  "local_flow_examples": [
+    {
+      "example_id": 0,
+      "timestamp": "2017-07-05T10:52:00",
+      "true_label": "DoS Hulk",
+      "stage": "DoS_DDoS",
+      "predicted_attack_prob": 1.0,
+      "base_value": -0.0233,
+      "top_contributions": [
+        {
+          "feature": "Destination Port",
+          "shap_value": 3.13199,
+          "feature_value": 80.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Std",
+          "shap_value": 3.05427,
+          "feature_value": 2181.0083,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Protocol",
+          "shap_value": 1.42167,
+          "feature_value": 6.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Init_Win_bytes_backward",
+          "shap_value": 0.92498,
+          "feature_value": 235.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Init_Win_bytes_forward",
+          "shap_value": 0.55197,
+          "feature_value": 251.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Min",
+          "shap_value": 0.54275,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Fwd IAT Total",
+          "shap_value": 0.33708,
+          "feature_value": 84700000.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Flow IAT Mean",
+          "shap_value": 0.27569,
+          "feature_value": 6063933.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Min Packet Length",
+          "shap_value": 0.26199,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Packet Length Std",
+          "shap_value": 0.17722,
+          "feature_value": 1579.0828,
+          "direction": "increases_risk"
+        }
+      ]
+    },
+    {
+      "example_id": 1,
+      "timestamp": "2017-07-05T11:17:00",
+      "true_label": "DoS GoldenEye",
+      "stage": "DoS_DDoS",
+      "predicted_attack_prob": 1.0,
+      "base_value": -0.0233,
+      "top_contributions": [
+        {
+          "feature": "Bwd Packet Length Std",
+          "shap_value": 3.45328,
+          "feature_value": 3351.2905,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Destination Port",
+          "shap_value": 2.86032,
+          "feature_value": 80.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Protocol",
+          "shap_value": 1.35151,
+          "feature_value": 6.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Init_Win_bytes_backward",
+          "shap_value": 1.04029,
+          "feature_value": 235.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Min",
+          "shap_value": 0.50732,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Fwd IAT Total",
+          "shap_value": 0.34418,
+          "feature_value": 6531480.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Active Min",
+          "shap_value": 0.27146,
+          "feature_value": 818.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Min Packet Length",
+          "shap_value": 0.26668,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Flow IAT Min",
+          "shap_value": -0.22548,
+          "feature_value": 1.0,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "Packet Length Std",
+          "shap_value": 0.2191,
+          "feature_value": 2181.8521,
+          "direction": "increases_risk"
+        }
+      ]
+    },
+    {
+      "example_id": 2,
+      "timestamp": "2017-07-05T11:18:00",
+      "true_label": "DoS GoldenEye",
+      "stage": "DoS_DDoS",
+      "predicted_attack_prob": 1.0,
+      "base_value": -0.0233,
+      "top_contributions": [
+        {
+          "feature": "Bwd Packet Length Std",
+          "shap_value": 3.79735,
+          "feature_value": 3796.1765,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Destination Port",
+          "shap_value": 2.79341,
+          "feature_value": 80.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Protocol",
+          "shap_value": 1.35066,
+          "feature_value": 6.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Init_Win_bytes_backward",
+          "shap_value": 1.05743,
+          "feature_value": 235.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Min",
+          "shap_value": 0.50322,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Min Packet Length",
+          "shap_value": 0.32495,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Packet Length Std",
+          "shap_value": 0.26943,
+          "feature_value": 2479.2234,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Flow Packets/s",
+          "shap_value": 0.21906,
+          "feature_value": 2.3983,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Fwd IAT Total",
+          "shap_value": 0.20224,
+          "feature_value": 4560.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Init_Win_bytes_forward",
+          "shap_value": 0.19442,
+          "feature_value": 29200.0,
+          "direction": "increases_risk"
+        }
+      ]
+    },
+    {
+      "example_id": 3,
+      "timestamp": "2017-07-07T14:55:00",
+      "true_label": "PortScan",
+      "stage": "Reconnaissance",
+      "predicted_attack_prob": 0.9996,
+      "base_value": -0.0233,
+      "top_contributions": [
+        {
+          "feature": "Bwd Packet Length Min",
+          "shap_value": 2.87268,
+          "feature_value": 6.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "min_seg_size_forward",
+          "shap_value": 1.48425,
+          "feature_value": 40.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Protocol",
+          "shap_value": 1.11103,
+          "feature_value": 6.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Destination Port",
+          "shap_value": -0.94713,
+          "feature_value": 10215.0,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "Packet Length Mean",
+          "shap_value": 0.76225,
+          "feature_value": 2.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Init_Win_bytes_forward",
+          "shap_value": 0.49095,
+          "feature_value": 29200.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Mean",
+          "shap_value": 0.44065,
+          "feature_value": 6.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Total Fwd Packets",
+          "shap_value": 0.36397,
+          "feature_value": 1.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Packet Length Std",
+          "shap_value": 0.30922,
+          "feature_value": 3.4641,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Min Packet Length",
+          "shap_value": 0.30652,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        }
+      ]
+    },
+    {
+      "example_id": 7,
+      "timestamp": "2017-07-04T15:09:00",
+      "true_label": "SSH - Patator",
+      "stage": "BruteForce",
+      "predicted_attack_prob": 0.9976,
+      "base_value": -0.0233,
+      "top_contributions": [
+        {
+          "feature": "Destination Port",
+          "shap_value": 2.94159,
+          "feature_value": 22.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Init_Win_bytes_forward",
+          "shap_value": 1.53435,
+          "feature_value": 259.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Protocol",
+          "shap_value": 1.02962,
+          "feature_value": 6.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Std",
+          "shap_value": -0.82169,
+          "feature_value": 0.0,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "Init_Win_bytes_backward",
+          "shap_value": 0.68344,
+          "feature_value": 247.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packets/s",
+          "shap_value": 0.51769,
+          "feature_value": 10101.0098,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Min",
+          "shap_value": 0.42454,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Fwd Header Length",
+          "shap_value": -0.42361,
+          "feature_value": 32.0,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "min_seg_size_forward",
+          "shap_value": 0.342,
+          "feature_value": 32.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Min Packet Length",
+          "shap_value": 0.31981,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        }
+      ]
+    },
+    {
+      "example_id": 12,
+      "timestamp": "2017-07-07T16:14:00",
+      "true_label": "DDoS",
+      "stage": "DoS_DDoS",
+      "predicted_attack_prob": 0.9998,
+      "base_value": -0.0233,
+      "top_contributions": [
+        {
+          "feature": "Destination Port",
+          "shap_value": 2.99705,
+          "feature_value": 80.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Protocol",
+          "shap_value": 1.11861,
+          "feature_value": 6.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Init_Win_bytes_forward",
+          "shap_value": 0.83468,
+          "feature_value": 256.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Fwd IAT Std",
+          "shap_value": 0.69799,
+          "feature_value": 6976206.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Min",
+          "shap_value": 0.65598,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Fwd IAT Total",
+          "shap_value": 0.55203,
+          "feature_value": 12100000.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Mean",
+          "shap_value": 0.5104,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Total Fwd Packets",
+          "shap_value": 0.34119,
+          "feature_value": 4.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Init_Win_bytes_backward",
+          "shap_value": -0.33102,
+          "feature_value": -1.0,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "Total Length of Fwd Packets",
+          "shap_value": 0.32886,
+          "feature_value": 24.0,
+          "direction": "increases_risk"
+        }
+      ]
+    },
+    {
+      "example_id": 35,
+      "timestamp": "2017-07-06T10:25:00",
+      "true_label": "Web Attack - XSS",
+      "stage": "WebAttack",
+      "predicted_attack_prob": 0.9985,
+      "base_value": -0.0233,
+      "top_contributions": [
+        {
+          "feature": "Destination Port",
+          "shap_value": 2.88537,
+          "feature_value": 80.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Fwd IAT Min",
+          "shap_value": 1.12804,
+          "feature_value": 723.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Protocol",
+          "shap_value": 1.00979,
+          "feature_value": 6.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "min_seg_size_forward",
+          "shap_value": 0.61093,
+          "feature_value": 32.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Init_Win_bytes_backward",
+          "shap_value": -0.61064,
+          "feature_value": 28960.0,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Mean",
+          "shap_value": 0.52209,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Min",
+          "shap_value": 0.41958,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Std",
+          "shap_value": -0.4113,
+          "feature_value": 0.0,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "Fwd IAT Total",
+          "shap_value": 0.27163,
+          "feature_value": 5477182.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Flow Duration",
+          "shap_value": -0.24754,
+          "feature_value": 5477182.0,
+          "direction": "decreases_risk"
+        }
+      ]
+    },
+    {
+      "example_id": 36,
+      "timestamp": "2017-07-05T09:50:00",
+      "true_label": "DoS slowloris",
+      "stage": "DoS_DDoS",
+      "predicted_attack_prob": 0.9997,
+      "base_value": -0.0233,
+      "top_contributions": [
+        {
+          "feature": "Destination Port",
+          "shap_value": 2.75685,
+          "feature_value": 80.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Protocol",
+          "shap_value": 1.16683,
+          "feature_value": 6.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Fwd IAT Total",
+          "shap_value": 0.96098,
+          "feature_value": 104000000.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Min",
+          "shap_value": 0.64872,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Mean",
+          "shap_value": 0.60233,
+          "feature_value": 2.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Idle Mean",
+          "shap_value": 0.50647,
+          "feature_value": 19300000.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Flow IAT Mean",
+          "shap_value": 0.40207,
+          "feature_value": 6097674.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Init_Win_bytes_backward",
+          "shap_value": -0.3553,
+          "feature_value": 0.0,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Std",
+          "shap_value": -0.34938,
+          "feature_value": 3.4641,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "min_seg_size_forward",
+          "shap_value": 0.30844,
+          "feature_value": 32.0,
+          "direction": "increases_risk"
+        }
+      ]
+    },
+    {
+      "example_id": 37,
+      "timestamp": "2017-07-04T10:09:00",
+      "true_label": "FTP - Patator",
+      "stage": "BruteForce",
+      "predicted_attack_prob": 0.9997,
+      "base_value": -0.0233,
+      "top_contributions": [
+        {
+          "feature": "Destination Port",
+          "shap_value": 3.12831,
+          "feature_value": 21.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Protocol",
+          "shap_value": 1.11107,
+          "feature_value": 6.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Min",
+          "shap_value": 0.59879,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Mean",
+          "shap_value": 0.58085,
+          "feature_value": 12.5333,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Std",
+          "shap_value": -0.57955,
+          "feature_value": 14.5498,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "Fwd IAT Total",
+          "shap_value": 0.42991,
+          "feature_value": 6027783.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "min_seg_size_forward",
+          "shap_value": 0.38312,
+          "feature_value": 32.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Active Min",
+          "shap_value": 0.30441,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Fwd Header Length",
+          "shap_value": 0.28889,
+          "feature_value": 296.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Min Packet Length",
+          "shap_value": 0.26843,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        }
+      ]
+    },
+    {
+      "example_id": 39,
+      "timestamp": "2017-07-05T10:33:00",
+      "true_label": "DoS Slowhttptest",
+      "stage": "DoS_DDoS",
+      "predicted_attack_prob": 0.9996,
+      "base_value": -0.0233,
+      "top_contributions": [
+        {
+          "feature": "Destination Port",
+          "shap_value": 2.85199,
+          "feature_value": 80.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Protocol",
+          "shap_value": 1.21179,
+          "feature_value": 6.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Fwd IAT Total",
+          "shap_value": 0.84378,
+          "feature_value": 111000000.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Std",
+          "shap_value": -0.71034,
+          "feature_value": 0.0,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "Init_Win_bytes_backward",
+          "shap_value": 0.67019,
+          "feature_value": 235.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Bwd Packet Length Min",
+          "shap_value": 0.64674,
+          "feature_value": 0.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Idle Mean",
+          "shap_value": 0.50015,
+          "feature_value": 110000000.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "min_seg_size_forward",
+          "shap_value": 0.43526,
+          "feature_value": 32.0,
+          "direction": "increases_risk"
+        },
+        {
+          "feature": "Flow IAT Min",
+          "shap_value": -0.29386,
+          "feature_value": 1.0,
+          "direction": "decreases_risk"
+        },
+        {
+          "feature": "Fwd IAT Min",
+          "shap_value": 0.28435,
+          "feature_value": 613.0,
+          "direction": "increases_risk"
+        }
+      ]
+    }
+  ],
+  "forecast_shap_method": "SHAP TreeExplainer (XGBoost t+1 lag forecaster)",
+  "global_forecast_shap_t1": [
+    {
+      "feature": "sin_time",
+      "mean_abs_shap": 2.471565,
+      "relative_importance": 0.335013
+    },
+    {
+      "feature": "pkt_len_mean_rmean15",
+      "mean_abs_shap": 0.57425,
+      "relative_importance": 0.077838
+    },
+    {
+      "feature": "ack_rate_rmean15",
+      "mean_abs_shap": 0.530639,
+      "relative_importance": 0.071926
+    },
+    {
+      "feature": "rst_rate_rmean15",
+      "mean_abs_shap": 0.239153,
+      "relative_importance": 0.032416
+    },
+    {
+      "feature": "fin_rate_rmean15",
+      "mean_abs_shap": 0.213487,
+      "relative_importance": 0.028938
+    },
+    {
+      "feature": "flow_count_rmean15",
+      "mean_abs_shap": 0.209498,
+      "relative_importance": 0.028397
+    },
+    {
+      "feature": "flow_bytes_s_mean_rmean15",
+      "mean_abs_shap": 0.18333,
+      "relative_importance": 0.02485
+    },
+    {
+      "feature": "cos_time",
+      "mean_abs_shap": 0.171831,
+      "relative_importance": 0.023291
+    },
+    {
+      "feature": "psh_rate_rmean15",
+      "mean_abs_shap": 0.16299,
+      "relative_importance": 0.022093
+    },
+    {
+      "feature": "unique_dst_ports_rmean5",
+      "mean_abs_shap": 0.150193,
+      "relative_importance": 0.020358
+    },
+    {
+      "feature": "psh_rate_rmean5",
+      "mean_abs_shap": 0.123007,
+      "relative_importance": 0.016673
+    },
+    {
+      "feature": "syn_rate_rmean5",
+      "mean_abs_shap": 0.116398,
+      "relative_importance": 0.015777
+    },
+    {
+      "feature": "well_known_port_ratio_rmean15",
+      "mean_abs_shap": 0.110421,
+      "relative_importance": 0.014967
+    },
+    {
+      "feature": "pkt_len_mean_rmean5",
+      "mean_abs_shap": 0.107408,
+      "relative_importance": 0.014559
+    },
+    {
+      "feature": "unique_dst_ports_rmean15",
+      "mean_abs_shap": 0.100927,
+      "relative_importance": 0.01368
+    },
+    {
+      "feature": "unique_dst_ports_rstd5",
+      "mean_abs_shap": 0.078249,
+      "relative_importance": 0.010606
+    },
+    {
+      "feature": "dst_port_entropy_rmean15",
+      "mean_abs_shap": 0.072626,
+      "relative_importance": 0.009844
+    },
+    {
+      "feature": "syn_rate_rmean15",
+      "mean_abs_shap": 0.068849,
+      "relative_importance": 0.009332
+    },
+    {
+      "feature": "ack_rate_rmean5",
+      "mean_abs_shap": 0.066367,
+      "relative_importance": 0.008996
+    },
+    {
+      "feature": "flow_iat_mean_mean_rmean15",
+      "mean_abs_shap": 0.050457,
+      "relative_importance": 0.006839
+    }
+  ]
+}
