@@ -1,94 +1,234 @@
-const API_BASE = '/api';
+import type {
+  DatasetsResponse,
+  DemoEvent,
+  DetectFlowResponse,
+  DetectionSamplesResponse,
+  ExplainabilityResponse,
+  ExplainFlowResponse,
+  ForecastArch,
+  ForecastProtocol,
+  ForecastResponse,
+  HealthResponse,
+  LabConfig,
+  LiveAlertsResponse,
+  LiveForecastReadiness,
+  LiveInterfacesResponse,
+  LiveLogEntry,
+  LiveMitreResponse,
+  LiveStatusSnapshot,
+  MitreAllResponse,
+  MitreStageMappingResponse,
+  ModelMetricsResponse,
+  OverviewResponse,
+  PreprocessStatusResponse,
+  RuleConfig,
+  TrafficTimelineResponse,
+  TrainInfoResponse,
+  UploadDatasetResponse,
+} from '../types/api';
 
-async function fetchJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE}${path}`, init);
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`API ${res.status}: ${text || res.statusText}`);
+const API_BASE = '/api';
+const DEFAULT_TIMEOUT_MS = 15000;
+
+export class ApiError extends Error {
+  status: number;
+  detail: string;
+  endpoint: string;
+
+  constructor(status: number, detail: string, endpoint: string) {
+    super(status > 0 ? `API ${status} (${endpoint}): ${detail}` : `Network error (${endpoint}): ${detail}`);
+    this.name = 'ApiError';
+    this.status = status;
+    this.detail = detail;
+    this.endpoint = endpoint;
   }
-  return res.json() as Promise<T>;
+}
+
+export async function parseErrorDetail(res: Response): Promise<string> {
+  try {
+    const text = await res.text();
+    if (!text) return res.statusText || 'Request failed';
+    try {
+      const json = JSON.parse(text);
+      if (typeof json?.detail === 'string') return json.detail;
+      if (Array.isArray(json?.detail)) {
+        return json.detail
+          .map((d: any) => `${(d.loc || []).join('.')}: ${d.msg || 'invalid'}`)
+          .join('; ');
+      }
+      if (typeof json?.message === 'string') return json.message;
+    } catch {
+      // plain text response
+    }
+    return text.slice(0, 300);
+  } catch {
+    return res.statusText || 'Request failed';
+  }
+}
+
+async function fetchJson<T>(
+  path: string,
+  init?: RequestInit & { timeoutMs?: number }
+): Promise<T> {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, ...rest } = init || {};
+  const controller = new AbortController();
+  const timer = globalThis.setTimeout(() => controller.abort(), timeoutMs);
+
+  // Merge caller signal if provided
+  if (rest.signal) {
+    if (rest.signal.aborted) {
+      controller.abort();
+    } else {
+      rest.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+  }
+
+  try {
+    const res = await fetch(`${API_BASE}${path}`, {
+      ...rest,
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      const detail = await parseErrorDetail(res);
+      throw new ApiError(res.status, detail, path);
+    }
+    return (await res.json()) as T;
+  } catch (err: any) {
+    if (err instanceof ApiError) throw err;
+    if (err?.name === 'AbortError') {
+      throw new ApiError(0, `Request timed out after ${Math.round(timeoutMs / 1000)}s`, path);
+    }
+    throw new ApiError(0, err?.message || 'Backend unreachable', path);
+  } finally {
+    globalThis.clearTimeout(timer);
+  }
+}
+
+export function buildQuery(params: Record<string, string | number | undefined>): string {
+  const qs = new URLSearchParams();
+  Object.entries(params).forEach(([key, val]) => {
+    if (val !== undefined && val !== '') {
+      qs.set(key, String(val));
+    }
+  });
+  const q = qs.toString();
+  return q ? `?${q}` : '';
 }
 
 export const api = {
-  health: () => fetchJson<any>('/health'),
-  overview: () => fetchJson<any>('/overview'),
-  datasets: () => fetchJson<any>('/datasets'),
+  // System & Overview
+  health: () => fetchJson<HealthResponse>('/health', { timeoutMs: 8000 }),
+  overview: () => fetchJson<OverviewResponse>('/overview'),
+
+  // Datasets
+  datasets: () => fetchJson<DatasetsResponse>('/datasets'),
   preprocessStatus: () =>
-    fetchJson<any>('/preprocess', { method: 'POST' }),
+    fetchJson<PreprocessStatusResponse>('/preprocess', { method: 'POST' }),
   uploadDataset: (file: File) => {
     const fd = new FormData();
     fd.append('file', file);
-    return fetchJson<any>('/datasets/upload', { method: 'POST', body: fd });
+    return fetchJson<UploadDatasetResponse>('/datasets/upload', {
+      method: 'POST',
+      body: fd,
+      timeoutMs: 60000,
+    });
   },
-  trafficTimeline: (params?: { day_index?: number; session_id?: number; downsample?: number }) => {
-    const qs = new URLSearchParams();
-    if (params?.day_index !== undefined) qs.set('day_index', String(params.day_index));
-    if (params?.session_id !== undefined) qs.set('session_id', String(params.session_id));
-    if (params?.downsample !== undefined) qs.set('downsample', String(params.downsample));
-    const q = qs.toString();
-    return fetchJson<any>(`/traffic/timeline${q ? `?${q}` : ''}`);
-  },
-  detectionSamples: (stage?: string, limit = 40) => {
-    const qs = new URLSearchParams({ limit: String(limit) });
-    if (stage) qs.set('stage', stage);
-    return fetchJson<any>(`/detection/samples?${qs.toString()}`);
-  },
-  detectFlow: (sample_index: number) =>
-    fetchJson<any>('/detect', {
+  inspectDataset: (name: string) =>
+    fetchJson<Record<string, any>>('/datasets/inspect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sample_index, dataset: 'cicids2017' }),
+      body: JSON.stringify({ name }),
     }),
-  forecast: (params?: { window_index?: number; arch?: string; protocol?: string }) => {
-    const qs = new URLSearchParams();
-    if (params?.window_index !== undefined) qs.set('window_index', String(params.window_index));
-    if (params?.arch) qs.set('arch', params.arch);
-    if (params?.protocol) qs.set('protocol', params.protocol);
-    const q = qs.toString();
-    return fetchJson<any>(`/forecast${q ? `?${q}` : ''}`);
-  },
-  demoEvents: () => fetchJson<any>('/forecast/demo-events'),
-  modelMetrics: () => fetchJson<any>('/models/metrics'),
-  explainability: () => fetchJson<any>('/explainability'),
-  explainFlow: (sample_index: number) =>
-    fetchJson<any>('/explainability/flow', {
+
+  // Traffic & Historical
+  trafficTimeline: (params?: {
+    day_index?: number;
+    session_id?: number;
+    downsample?: number;
+  }) =>
+    fetchJson<TrafficTimelineResponse>(
+      `/traffic/timeline${buildQuery({
+        day_index: params?.day_index,
+        session_id: params?.session_id,
+        downsample: params?.downsample,
+      })}`
+    ),
+
+  // Detection
+  detectionSamples: (stage?: string, limit = 40) =>
+    fetchJson<DetectionSamplesResponse>(
+      `/detection/samples${buildQuery({ stage, limit })}`
+    ),
+  detectFlow: (sample_index: number, dataset: 'cicids2017' | 'ton_iot' = 'cicids2017') =>
+    fetchJson<DetectFlowResponse>('/detect', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sample_index }),
+      body: JSON.stringify({ sample_index, dataset }),
     }),
-  mitreAll: () => fetchJson<any>('/mitre'),
-  mitreMap: (stage: string, probability: number, indicators?: Record<string, number>) =>
-    fetchJson<any>('/mitre/map', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ stage, probability, indicators }),
-    }),
+
+  // Forecasting & Benchmarks
+  forecast: (params?: {
+    window_index?: number;
+    arch?: ForecastArch | '';
+    protocol?: ForecastProtocol;
+  }) =>
+    fetchJson<ForecastResponse>(
+      `/forecast${buildQuery({
+        window_index: params?.window_index,
+        arch: params?.arch || undefined,
+        protocol: params?.protocol,
+      })}`
+    ),
+  demoEvents: () => fetchJson<{ events: DemoEvent[] }>('/forecast/demo-events'),
+  modelMetrics: () => fetchJson<ModelMetricsResponse>('/models/metrics'),
   triggerTrainInfo: (target = 'verify') =>
-    fetchJson<any>('/models/train', {
+    fetchJson<TrainInfoResponse>('/models/train', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ target, confirm_cpu_run: false }),
     }),
-  liveInterfaces: () => fetchJson<any>('/live/interfaces'),
-  liveStatus: () => fetchJson<any>('/live/status'),
-  liveAlerts: () => fetchJson<any>('/live/alerts'),
-  liveRules: () => fetchJson<any>('/live/rules'),
-  updateLiveRules: (rules: Record<string, any>) =>
-    fetchJson<any>('/live/rules', {
+
+  // Explainability (SHAP)
+  explainability: () => fetchJson<ExplainabilityResponse>('/explainability'),
+  explainFlow: (sample_index: number) =>
+    fetchJson<ExplainFlowResponse>('/explainability/flow', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sample_index }),
+      timeoutMs: 30000,
+    }),
+
+  // MITRE ATT&CK
+  mitreAll: () => fetchJson<MitreAllResponse>('/mitre'),
+  mitreMap: (stage: string, probability: number, indicators?: Record<string, number>) =>
+    fetchJson<MitreStageMappingResponse>('/mitre/map', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ stage, probability, indicators }),
+    }),
+
+  // Live Monitoring (Tharanesh module)
+  liveInterfaces: () => fetchJson<LiveInterfacesResponse>('/live/interfaces'),
+  liveStatus: () => fetchJson<LiveStatusSnapshot>('/live/status', { timeoutMs: 8000 }),
+  liveAlerts: () => fetchJson<LiveAlertsResponse>('/live/alerts'),
+  liveRules: () => fetchJson<{ config: RuleConfig }>('/live/rules'),
+  updateLiveRules: (rules: RuleConfig) =>
+    fetchJson<{ status: string; config: RuleConfig }>('/live/rules', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(rules),
     }),
-  liveConfig: () => fetchJson<any>('/live/config'),
-  updateLiveConfig: (config: Record<string, any>) =>
-    fetchJson<any>('/live/config', {
+  liveConfig: () =>
+    fetchJson<{ config: LabConfig; anomaly_detection: Record<string, any> }>('/live/config'),
+  updateLiveConfig: (config: Partial<LabConfig>) =>
+    fetchJson<{ status: string; config: LabConfig }>('/live/config', {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(config),
     }),
-  liveAnomalyStatus: () => fetchJson<any>('/live/anomaly/status'),
+  liveAnomalyStatus: () => fetchJson<Record<string, any>>('/live/anomaly/status'),
   liveStart: (interfaceName: string, rolling_window_s: number, target_ip?: string) =>
-    fetchJson<any>('/live/start', {
+    fetchJson<LiveStatusSnapshot>('/live/start', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -97,40 +237,14 @@ export const api = {
         ...(target_ip ? { target_ip } : {}),
       }),
     }),
-  liveStop: () => fetchJson<any>('/live/stop', { method: 'POST' }),
-  liveReset: () => fetchJson<any>('/live/reset', { method: 'POST' }),
-  liveLogs: (limit = 100) => fetchJson<any>(`/live/logs?limit=${limit}`),
-  liveMitre: () => fetchJson<any>('/live/mitre'),
-  liveForecastReadiness: () => fetchJson<any>('/live/forecast-readiness'),
+  liveStop: () => fetchJson<LiveStatusSnapshot>('/live/stop', { method: 'POST' }),
+  liveReset: () => fetchJson<LiveStatusSnapshot>('/live/reset', { method: 'POST' }),
+  liveLogs: (limit = 100) =>
+    fetchJson<{ logs: LiveLogEntry[] }>(`/live/logs${buildQuery({ limit })}`),
+  liveMitre: () => fetchJson<LiveMitreResponse>('/live/mitre'),
+  liveForecastReadiness: () =>
+    fetchJson<LiveForecastReadiness>('/live/forecast-readiness'),
 };
 
-export function riskBadgeClass(level: string): string {
-  switch ((level || '').toUpperCase()) {
-    case 'CRITICAL':
-      return 'badge badge-crit';
-    case 'HIGH':
-      return 'badge badge-high';
-    case 'ELEVATED':
-      return 'badge badge-warn';
-    default:
-      return 'badge badge-ok';
-  }
-}
-
-export function fmtNum(v: number | null | undefined, digits = 0): string {
-  if (v === null || v === undefined || Number.isNaN(v)) return '—';
-  return v.toLocaleString(undefined, {
-    minimumFractionDigits: digits,
-    maximumFractionDigits: digits,
-  });
-}
-
-export function fmtPct(v: number | null | undefined, digits = 1): string {
-  if (v === null || v === undefined || Number.isNaN(v)) return '—';
-  return `${(v * 100).toFixed(digits)}%`;
-}
-
-export function shortTs(ts: string | null | undefined): string {
-  if (!ts) return '—';
-  return ts.replace('T', ' ').slice(5, 16);
-}
+// Re-export formatting helpers so existing imports stay compatible
+export { fmtNum, fmtPct, fmtRatio, fmtBytes, riskBadgeClass, shortTs } from './formatters';

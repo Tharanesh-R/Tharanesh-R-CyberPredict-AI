@@ -1,77 +1,97 @@
 import React, { useEffect, useState } from 'react';
 import {
   Activity,
+  BrainCircuit,
+  Grid2x2,
   LayoutDashboard,
+  type LucideIcon,
   Menu,
   Radio,
+  RefreshCw,
   Settings,
   Shield,
   ShieldAlert,
   TrendingUp,
+  Wifi,
+  WifiOff,
   X,
 } from 'lucide-react';
-import { api } from './services/api';
+import { LiveDataProvider, useLiveData } from './context/LiveDataContext';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { OverviewPage } from './pages/OverviewPage';
 import { LiveMonitorPage } from './pages/LiveMonitorPage';
 import { TrafficAnalysisPage } from './pages/TrafficAnalysisPage';
 import { DetectionPage } from './pages/DetectionPage';
+import { MitrePage } from './pages/MitrePage';
+import { ExplainabilityPage } from './pages/ExplainabilityPage';
 import { ForecastingPage } from './pages/ForecastingPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { fmtTime } from './services/formatters';
 
-const NAV_ITEMS = [
-  { id: 'overview', label: 'Overview', icon: LayoutDashboard },
-  { id: 'live', label: 'Live Monitoring', icon: Radio },
-  { id: 'traffic', label: 'Traffic Analysis', icon: Activity },
-  { id: 'detection', label: 'Attack Detection', icon: ShieldAlert },
-  { id: 'forecast', label: 'Forecasting', icon: TrendingUp },
-  { id: 'settings', label: 'Settings', icon: Settings },
+interface NavItem {
+  id: string;
+  label: string;
+  icon: LucideIcon;
+  sub: string;
+}
+
+const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
+  {
+    label: 'Monitoring',
+    items: [
+      { id: 'overview', label: 'Overview', icon: LayoutDashboard, sub: 'SOC command center & telemetry summary' },
+      { id: 'live', label: 'Live Monitoring', icon: Radio, sub: 'Packet capture, alerts & real-time flows' },
+      { id: 'traffic', label: 'Traffic Analysis', icon: Activity, sub: 'Protocol mix, flow features & CIC-IDS2017 history' },
+    ],
+  },
+  {
+    label: 'Detection & XAI',
+    items: [
+      { id: 'detection', label: 'Attack Detection', icon: ShieldAlert, sub: 'Rule-based alerts vs AI model predictions' },
+      { id: 'mitre', label: 'MITRE ATT&CK', icon: Grid2x2, sub: 'Evidence-grounded tactics matrix & KB' },
+      { id: 'explainability', label: 'Explainability', icon: BrainCircuit, sub: 'SHAP attributions & model saliency' },
+    ],
+  },
+  {
+    label: 'Prediction & Ops',
+    items: [
+      { id: 'forecast', label: 'Forecasting', icon: TrendingUp, sub: 'Temporal risk forecasting, progression & benchmarks' },
+      { id: 'settings', label: 'Settings', icon: Settings, sub: 'Lab config, rule thresholds, health & datasets' },
+    ],
+  },
 ];
 
-const PAGE_TITLES: Record<string, string> = {
-  overview: 'Overview',
-  live: 'Live Monitoring',
-  traffic: 'Traffic Analysis',
-  detection: 'Attack Detection',
-  forecast: 'Forecasting',
-  settings: 'Settings',
-};
+const ALL_NAV_ITEMS = NAV_GROUPS.flatMap((g) => g.items);
+const VALID_PAGES = new Set(ALL_NAV_ITEMS.map((i) => i.id));
 
-export const App: React.FC = () => {
-  const [page, setPage] = useState<string>('overview');
+function readHashPage(): string {
+  const hash = window.location.hash.replace('#', '').trim().toLowerCase();
+  return VALID_PAGES.has(hash) ? hash : 'overview';
+}
+
+const AppShell: React.FC = () => {
+  const [page, setPage] = useState<string>(readHashPage);
   const [menuOpen, setMenuOpen] = useState<boolean>(false);
-  const [liveMeta, setLiveMeta] = useState<{ running: boolean; iface: string | null; targetIp: string | null }>({
-    running: false,
-    iface: null,
-    targetIp: null,
-  });
+  const { snapshot, health, wsConnected, apiState, lastError, lastUpdated, refreshNow } = useLiveData();
 
   useEffect(() => {
-    let alive = true;
-    const syncStatus = () => {
-      api
-        .liveStatus()
-        .then((st) => {
-          if (!alive) return;
-          setLiveMeta({
-            running: Boolean(st?.running),
-            iface: st?.interface || null,
-            targetIp: st?.target_ip || null,
-          });
-        })
-        .catch(() => null);
-    };
-    syncStatus();
-    const id = window.setInterval(syncStatus, 5000);
-    return () => {
-      alive = false;
-      window.clearInterval(id);
-    };
+    const onHash = () => setPage(readHashPage());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
   const navigate = (next: string) => {
-    setPage(next);
+    const safe = VALID_PAGES.has(next) ? next : 'overview';
+    setPage(safe);
     setMenuOpen(false);
+    if (window.location.hash !== `#${safe}`) {
+      window.location.hash = safe;
+    }
   };
+
+  const activeNav = ALL_NAV_ITEMS.find((i) => i.id === page) || ALL_NAV_ITEMS[0];
+  const running = Boolean(snapshot?.running);
+  const activeAlerts = snapshot?.rule_detection?.active_alert_count || 0;
 
   const renderPage = () => {
     switch (page) {
@@ -82,7 +102,11 @@ export const App: React.FC = () => {
       case 'traffic':
         return <TrafficAnalysisPage />;
       case 'detection':
-        return <DetectionPage />;
+        return <DetectionPage onNavigate={navigate} />;
+      case 'mitre':
+        return <MitrePage />;
+      case 'explainability':
+        return <ExplainabilityPage />;
       case 'forecast':
         return <ForecastingPage />;
       case 'settings':
@@ -92,20 +116,46 @@ export const App: React.FC = () => {
     }
   };
 
+  const apiBadge = () => {
+    if (apiState === 'connected') {
+      return (
+        <span className="badge badge-cyan">
+          <Wifi size={11} /> API · WS Live
+        </span>
+      );
+    }
+    if (apiState === 'degraded') {
+      return (
+        <span className="badge badge-warn">
+          <Wifi size={11} /> API · REST Polling
+        </span>
+      );
+    }
+    if (apiState === 'offline') {
+      return (
+        <span className="badge badge-crit">
+          <WifiOff size={11} /> API Offline
+        </span>
+      );
+    }
+    return <span className="badge badge-muted">Connecting...</span>;
+  };
+
   return (
     <div className="app-shell">
       <div
         className={`sidebar-backdrop ${menuOpen ? 'open' : ''}`}
         onClick={() => setMenuOpen(false)}
       />
-      <aside className={`sidebar ${menuOpen ? 'open' : ''}`}>
+
+      <aside className={`sidebar ${menuOpen ? 'open' : ''}`} aria-label="Sidebar">
         <div className="brand">
           <div className="brand-mark">
-            <Shield size={17} />
+            <Shield size={18} />
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="brand-title">CyberPredict AI</div>
-            <div className="brand-sub">Network Defence</div>
+            <div className="brand-sub">SOC Monitoring Platform</div>
           </div>
           {menuOpen && (
             <button
@@ -118,33 +168,52 @@ export const App: React.FC = () => {
             </button>
           )}
         </div>
+
         <nav className="nav-section" aria-label="Main navigation">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                className={`nav-item ${page === item.id ? 'active' : ''}`}
-                onClick={() => navigate(item.id)}
-              >
-                <Icon size={16} />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
+          {NAV_GROUPS.map((group) => (
+            <div className="nav-group" key={group.label}>
+              <div className="nav-group-label">{group.label}</div>
+              {group.items.map((item) => {
+                const Icon = item.icon;
+                const showAlertCount =
+                  (item.id === 'live' || item.id === 'detection') && activeAlerts > 0;
+                return (
+                  <button
+                    key={item.id}
+                    className={`nav-item ${page === item.id ? 'active' : ''}`}
+                    onClick={() => navigate(item.id)}
+                    aria-current={page === item.id ? 'page' : undefined}
+                  >
+                    <Icon size={15} />
+                    <span>{item.label}</span>
+                    {showAlertCount && <span className="nav-badge">{activeAlerts}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
         </nav>
+
         <div className="sidebar-footer">
-          <div style={{ display: 'flex', alignItems: 'center', fontWeight: 500, color: 'var(--text-secondary)' }}>
-            <span className={`status-dot ${liveMeta.running ? '' : 'idle'}`} />
-            {liveMeta.running ? `Live · ${liveMeta.iface}` : 'Monitor Idle'}
+          <div style={{ display: 'flex', alignItems: 'center', fontWeight: 600, color: 'var(--text-secondary)' }}>
+            <span
+              className={`status-dot ${
+                running ? '' : apiState === 'offline' ? 'crit' : 'idle'
+              }`}
+            />
+            {running ? `Capturing · ${snapshot?.interface}` : 'Monitor Idle'}
           </div>
-          {liveMeta.targetIp && (
-            <div className="mono" style={{ marginTop: 4, fontSize: 11 }}>
-              Target: {liveMeta.targetIp}
+          <div style={{ display: 'flex', alignItems: 'center', fontSize: 11 }}>
+            <span className={`status-dot ${wsConnected ? '' : apiState === 'offline' ? 'crit' : 'warn'}`} />
+            {wsConnected ? 'WebSocket Stream Active' : apiState === 'offline' ? 'FastAPI Unreachable' : 'REST Fallback Mode'}
+          </div>
+          {snapshot?.target_ip && (
+            <div className="mono" style={{ fontSize: 10.5, color: 'var(--text-secondary)' }}>
+              Target: {snapshot.target_ip}
             </div>
           )}
-          <div style={{ marginTop: 6, fontSize: 11 }}>
-            Offline Local API · CPU Mode
+          <div style={{ fontSize: 10.5 }}>
+            {health ? `${health.device.toUpperCase()} · PyTorch ${health.torch}` : 'Local Offline API'}
           </div>
         </div>
       </aside>
@@ -159,19 +228,58 @@ export const App: React.FC = () => {
             >
               <Menu size={17} />
             </button>
-            <h1 className="topbar-title">{PAGE_TITLES[page] || 'CyberPredict AI'}</h1>
+            <div className="topbar-title-group">
+              <h1 className="topbar-title">{activeNav.label}</h1>
+              <span className="topbar-sub">{activeNav.sub}</span>
+            </div>
           </div>
+
           <div className="topbar-meta">
-            <span className={liveMeta.running ? 'badge badge-ok' : 'badge badge-muted'}>
-              {liveMeta.running ? `Capturing ${liveMeta.iface}` : 'Monitoring Idle'}
+            {lastUpdated && (
+              <span className="mono text-muted hide-sm" style={{ fontSize: 11 }}>
+                Sync {fmtTime(lastUpdated.toISOString())}
+              </span>
+            )}
+            <span className={`badge hide-sm ${running ? 'badge-ok' : 'badge-muted'}`}>
+              {running ? `LIVE · ${snapshot?.interface}` : 'IDLE'}
             </span>
-            <span className="badge badge-cyan">Local Offline</span>
+            {apiBadge()}
+            <button
+              className="btn btn-sm"
+              onClick={() => refreshNow()}
+              title="Refresh API status"
+              aria-label="Refresh API status"
+            >
+              <RefreshCw size={12} />
+            </button>
           </div>
         </header>
-        <main className="content">{renderPage()}</main>
+
+        {apiState === 'offline' && (
+          <div className="api-offline-strip" role="alert">
+            <span>
+              <strong>Backend API Disconnected:</strong> Unable to reach FastAPI at{' '}
+              <code className="mono">/api</code>. Start the backend server to view real monitoring
+              and ML data. {lastError ? `(${lastError})` : ''}
+            </span>
+            <button className="btn btn-sm" onClick={() => refreshNow()}>
+              <RefreshCw size={12} /> Reconnect
+            </button>
+          </div>
+        )}
+
+        <main className="content">
+          <ErrorBoundary key={page}>{renderPage()}</ErrorBoundary>
+        </main>
       </div>
     </div>
   );
 };
+
+export const App: React.FC = () => (
+  <LiveDataProvider>
+    <AppShell />
+  </LiveDataProvider>
+);
 
 export default App;
