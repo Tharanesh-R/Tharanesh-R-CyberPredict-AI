@@ -181,6 +181,89 @@ class TransformerWorldModel(nn.Module):
         return preds
 
 
+class GRUWorldModelV2(nn.Module):
+    """Regularized GRU Temporal World Model with gated fusion & decoupled forecast heads.
+
+    Designed specifically to mitigate epoch-1 cross-day overfitting observed in
+    the original GRU baseline on small multi-day datasets (~1,400 train sequences):
+      - Input feature dropout & training-time Gaussian jitter
+      - Residual gated fusion of temporal attention context and last hidden state
+      - Decoupled attack / intensity / stage heads so noisy stage loss doesn't
+        degrade binary attack ranking.
+    """
+
+    def __init__(
+        self,
+        input_dim: int,
+        hidden_dim: int = 48,
+        num_layers: int = 2,
+        horizon: int = 5,
+        num_stages: int = 6,
+        dropout: float = 0.30,
+        input_noise_std: float = 0.05,
+    ) -> None:
+        super().__init__()
+        self.horizon = horizon
+        self.num_stages = num_stages
+        self.input_noise_std = float(input_noise_std)
+
+        self.in_norm = nn.LayerNorm(input_dim)
+        self.in_drop = nn.Dropout(dropout * 0.5)
+        self.in_proj = nn.Linear(input_dim, hidden_dim)
+        self.gru = nn.GRU(
+            hidden_dim,
+            hidden_dim,
+            num_layers=num_layers,
+            batch_first=True,
+            dropout=dropout if num_layers > 1 else 0.0,
+        )
+        self.out_norm = nn.LayerNorm(hidden_dim)
+        self.attn = TemporalAttentionPool(hidden_dim)
+
+        # Residual gated fusion between attention context and most-recent state
+        self.fusion_gate = nn.Sequential(
+            nn.Linear(hidden_dim * 2, hidden_dim),
+            nn.Sigmoid(),
+        )
+        self.post_drop = nn.Dropout(dropout)
+
+        # Decoupled heads prevent multi-task gradient interference
+        self.attack_head = nn.Sequential(
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(hidden_dim, horizon),
+        )
+        self.intensity_head = nn.Sequential(
+            nn.Linear(hidden_dim, hidden_dim // 2),
+            nn.GELU(),
+            nn.Linear(hidden_dim // 2, horizon),
+        )
+        self.stage_head = nn.Sequential(
+            nn.Linear(hidden_dim, hidden_dim),
+            nn.GELU(),
+            nn.Dropout(dropout),
+            nn.Linear(hidden_dim, horizon * num_stages),
+        )
+
+    def forward(self, x: torch.Tensor) -> dict[str, torch.Tensor]:
+        if self.training and self.input_noise_std > 0.0:
+            x = x + torch.randn_like(x) * self.input_noise_std
+        h_in = F.gelu(self.in_proj(self.in_drop(self.in_norm(x))))
+        out, _ = self.gru(h_in)
+        out = self.out_norm(out)
+        ctx, attn_w = self.attn(out)
+        last = out[:, -1, :]
+        gate = self.fusion_gate(torch.cat([ctx, last], dim=-1))
+        z = self.post_drop(gate * ctx + (1.0 - gate) * last)
+        return {
+            "attack_logits": self.attack_head(z),
+            "intensity_pred": torch.sigmoid(self.intensity_head(z)),
+            "stage_logits": self.stage_head(z).view(-1, self.horizon, self.num_stages),
+            "attn_weights": attn_w,
+        }
+
+
 def build_temporal_model(
     arch: str,
     input_dim: int,
@@ -189,8 +272,9 @@ def build_temporal_model(
     hidden_dim: int = 64,
     num_layers: int = 2,
     dropout: float = 0.2,
+    input_noise_std: float = 0.05,
 ) -> nn.Module:
-    """Factory creating GRU, LSTM, or Transformer temporal world models."""
+    """Factory creating GRU, GRU_V2, LSTM, or Transformer temporal world models."""
     key = arch.lower()
     if key == "gru":
         return GRUWorldModel(
@@ -200,6 +284,16 @@ def build_temporal_model(
             horizon=horizon,
             num_stages=num_stages,
             dropout=dropout,
+        )
+    if key == "gru_v2":
+        return GRUWorldModelV2(
+            input_dim=input_dim,
+            hidden_dim=hidden_dim,
+            num_layers=num_layers,
+            horizon=horizon,
+            num_stages=num_stages,
+            dropout=max(dropout, 0.25),
+            input_noise_std=input_noise_std,
         )
     if key == "lstm":
         return LSTMWorldModel(

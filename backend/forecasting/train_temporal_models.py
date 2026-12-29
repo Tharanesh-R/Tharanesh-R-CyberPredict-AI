@@ -12,6 +12,7 @@ Also performs Phase 5 validation-only temperature calibration and writes:
 """
 from __future__ import annotations
 
+import argparse
 import json
 import logging
 import time
@@ -22,6 +23,7 @@ import numpy as np
 import pandas as pd
 import torch
 import torch.nn as nn
+import torch.nn.functional as F
 from torch.utils.data import DataLoader
 
 from backend.app.config import (
@@ -37,6 +39,7 @@ from backend.app.config import (
 )
 from backend.forecasting.calibration import (
     apply_temperature_scaling,
+    fit_per_horizon_temperatures,
     fit_temperature_scaling,
     sigmoid,
 )
@@ -50,9 +53,32 @@ from backend.models.metrics_utils import (
     compute_binary_metrics,
     compute_multiclass_metrics,
     compute_regression_metrics,
+    find_optimal_threshold,
+)
+from backend.models.registry import (
+    EXPERIMENTAL_CONTEXT,
+    REGISTRY_SCHEMA_VERSION,
+    build_model_metadata,
+    save_model_metadata,
 )
 
 logger = logging.getLogger(__name__)
+
+
+class BinaryFocalLossWithLogits(nn.Module):
+    """Binary focal loss for imbalanced temporal attack forecasting."""
+
+    def __init__(self, alpha: float = 0.65, gamma: float = 2.0) -> None:
+        super().__init__()
+        self.alpha = float(alpha)
+        self.gamma = float(gamma)
+
+    def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        bce = F.binary_cross_entropy_with_logits(logits, targets, reduction="none")
+        probs = torch.sigmoid(logits)
+        pt = targets * probs + (1.0 - targets) * (1.0 - probs)
+        alpha_t = targets * self.alpha + (1.0 - targets) * (1.0 - self.alpha)
+        return (alpha_t * ((1.0 - pt) ** self.gamma) * bce).mean()
 
 
 def _set_seed(seed: int) -> None:
@@ -84,8 +110,9 @@ def _evaluate_outputs(
     y_atk: np.ndarray,
     y_rat: np.ndarray,
     y_stg: np.ndarray,
-    temperature: float = 1.0,
+    temperature: float | list[float] = 1.0,
     horizon: int = FORECAST_HORIZON,
+    threshold: float | list[float] = 0.5,
 ) -> dict[str, Any]:
     probs = apply_temperature_scaling(preds["attack_logits"], temperature)
     intens = np.clip(preds["intensity_pred"], 0.0, 1.0)
@@ -98,8 +125,9 @@ def _evaluate_outputs(
 
     for k in range(horizon):
         key = f"t+{k + 1}"
+        thr_k = float(threshold[k]) if isinstance(threshold, (list, tuple)) else float(threshold)
         horizons[key] = compute_binary_metrics(
-            y_atk[:, k], probs[:, k], include_curves=(k == 0)
+            y_atk[:, k], probs[:, k], threshold=thr_k, include_curves=(k == 0)
         )
         reg_m = compute_regression_metrics(y_rat[:, k], intens[:, k])
         intensity_mae[key] = reg_m["mae"]
@@ -142,8 +170,13 @@ def _train_single_arch(
     lr: float = 6e-4,
     hidden_dim: int = 64,
     num_layers: int = 2,
+    dropout: float = 0.2,
+    seed: int = RANDOM_SEED,
+    loss_type: str = "bce",
+    per_horizon_temp: bool = False,
+    save_artifacts: bool = True,
 ) -> dict[str, Any]:
-    _set_seed(RANDOM_SEED)
+    _set_seed(seed)
     input_dim = split.X_train.shape[2]
     model = build_temporal_model(
         arch=arch,
@@ -152,13 +185,16 @@ def _train_single_arch(
         num_stages=len(STAGE_ORDER),
         hidden_dim=hidden_dim,
         num_layers=num_layers,
-        dropout=0.2,
+        dropout=dropout,
     )
 
     # Mild balanced pos_weight (avoid extreme logit shift hurting calibration)
     pos_rate = float(split.y_atk_train.mean())
     pos_w_val = min(max((1.0 - pos_rate) / max(pos_rate, 1e-4), 1.0), 2.5)
-    bce_loss = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(pos_w_val, dtype=torch.float32))
+    if loss_type == "focal":
+        atk_loss_fn: nn.Module = BinaryFocalLossWithLogits(alpha=0.65, gamma=2.0)
+    else:
+        atk_loss_fn = nn.BCEWithLogitsLoss(pos_weight=torch.tensor(pos_w_val, dtype=torch.float32))
     reg_loss = nn.SmoothL1Loss()
 
     # Mildly weighted stage CE (avoid exploding gradients on rare classes)
@@ -169,13 +205,13 @@ def _train_single_arch(
     stg_w = np.clip(stg_w, 0.25, 3.0)
     ce_loss = nn.CrossEntropyLoss(weight=torch.tensor(stg_w, dtype=torch.float32))
 
-    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=5e-3)
+    optimizer = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=1e-2 if arch == "gru_v2" else 5e-3)
     scheduler = torch.optim.lr_scheduler.CosineAnnealingLR(optimizer, T_max=epochs)
 
     train_ds = TrafficSequenceDataset(split.X_train, split.y_atk_train, split.y_rat_train, split.y_stg_train)
     train_loader = DataLoader(train_ds, batch_size=batch_size, shuffle=True, drop_last=False)
 
-    stage_loss_weight = 0.25 if protocol == "cross_day" else 0.5
+    stage_loss_weight = 0.20 if protocol == "cross_day" else 0.5
     best_val_score = -1e9
     best_state = None
     best_epoch = 0
@@ -191,7 +227,7 @@ def _train_single_arch(
         for xb, ya, yr, ys in train_loader:
             optimizer.zero_grad(set_to_none=True)
             out = model(xb)
-            l_atk = bce_loss(out["attack_logits"], ya)
+            l_atk = atk_loss_fn(out["attack_logits"], ya)
             l_int = reg_loss(out["intensity_pred"], yr)
             l_stg = ce_loss(out["stage_logits"].reshape(-1, len(STAGE_ORDER)), ys.reshape(-1))
             loss = l_atk + 2.0 * l_int + stage_loss_weight * l_stg
@@ -212,7 +248,6 @@ def _train_single_arch(
                 val_pr_aucs.append(m["pr_auc"])
         val_pr = float(np.mean(val_pr_aucs)) if val_pr_aucs else 0.0
         val_brier = float(np.mean((val_probs - split.y_atk_val) ** 2))
-        # Combined selection metric (PR-AUC primary, small penalty for poor calibration)
         sel_score = val_pr - 0.15 * val_brier
         history.append(
             {
@@ -222,7 +257,7 @@ def _train_single_arch(
                 "val_brier": round(val_brier, 5),
             }
         )
-        if sel_score > best_val_score:
+        if sel_score > best_val_score + 1e-4:
             best_val_score = sel_score
             best_state = {k: v.cpu().clone() for k, v in model.state_dict().items()}
             best_epoch = ep
@@ -241,64 +276,132 @@ def _train_single_arch(
     test_preds = _predict_all(model, split.X_test)
 
     # Phase 5: Temperature calibration fitted ONLY on validation split
-    temperature = fit_temperature_scaling(val_preds["attack_logits"], split.y_atk_val)
-    test_uncal = _evaluate_outputs(test_preds, split.y_atk_test, split.y_rat_test, split.y_stg_test, temperature=1.0)
-    test_cal = _evaluate_outputs(test_preds, split.y_atk_test, split.y_rat_test, split.y_stg_test, temperature=temperature)
-    val_cal = _evaluate_outputs(val_preds, split.y_atk_val, split.y_rat_val, split.y_stg_val, temperature=temperature)
+    scalar_temp = fit_temperature_scaling(val_preds["attack_logits"], split.y_atk_val)
+    horizon_temps = fit_per_horizon_temperatures(val_preds["attack_logits"], split.y_atk_val)
+    chosen_temp: float | list[float] = horizon_temps if per_horizon_temp else scalar_temp
 
-    # Save checkpoint & scaler bundle
-    out_dir = TRAINED_MODELS_DIR / "temporal"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    ckpt_path = out_dir / f"{arch}_{protocol}.pt"
-    torch.save(
-        {
-            "arch": arch,
-            "protocol": protocol,
-            "state_dict": model.state_dict(),
-            "config": {
-                "input_dim": input_dim,
-                "hidden_dim": hidden_dim,
-                "num_layers": num_layers,
-                "horizon": split.horizon,
-                "history_len": split.history_len,
-                "num_stages": len(STAGE_ORDER),
-                "dropout": 0.2,
-            },
-            "feature_cols": split.feature_cols,
-            "stage_names": STAGE_ORDER,
-            "temperature": temperature,
-            "best_epoch": best_epoch,
-        },
-        ckpt_path,
+    # Validation-only threshold selection (never peek at test!)
+    val_cal_probs = apply_temperature_scaling(val_preds["attack_logits"], chosen_temp)
+    val_opt_thr = find_optimal_threshold(
+        split.y_atk_val.ravel(), val_cal_probs.ravel(), metric="f1"
+    )["threshold"]
+
+    test_uncal = _evaluate_outputs(test_preds, split.y_atk_test, split.y_rat_test, split.y_stg_test, temperature=1.0)
+    test_cal = _evaluate_outputs(test_preds, split.y_atk_test, split.y_rat_test, split.y_stg_test, temperature=chosen_temp)
+    test_cal_tuned = _evaluate_outputs(
+        test_preds, split.y_atk_test, split.y_rat_test, split.y_stg_test, temperature=chosen_temp, threshold=val_opt_thr
     )
-    joblib.dump(split.preprocessor, out_dir / f"scaler_{protocol}.joblib")
+    val_cal = _evaluate_outputs(val_preds, split.y_atk_val, split.y_rat_val, split.y_stg_val, temperature=chosen_temp)
+
+    # Save checkpoint & versioned metadata sidecar (scaler saved once per protocol in main!)
+    out_dir = TRAINED_MODELS_DIR / "temporal"
+    ckpt_path = out_dir / f"{arch}_{protocol}.pt"
+    if save_artifacts:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        torch.save(
+            {
+                "schema_version": REGISTRY_SCHEMA_VERSION,
+                "arch": arch,
+                "protocol": protocol,
+                "state_dict": model.state_dict(),
+                "config": {
+                    "input_dim": input_dim,
+                    "hidden_dim": hidden_dim,
+                    "num_layers": num_layers,
+                    "horizon": split.horizon,
+                    "history_len": split.history_len,
+                    "num_stages": len(STAGE_ORDER),
+                    "dropout": dropout,
+                },
+                "feature_cols": split.feature_cols,
+                "stage_names": STAGE_ORDER,
+                "temperature": chosen_temp,
+                "scalar_temperature": scalar_temp,
+                "per_horizon_temperatures": horizon_temps,
+                "decision_threshold": val_opt_thr,
+                "best_epoch": best_epoch,
+                "seed": seed,
+                "loss_type": loss_type,
+                "evaluation_context": EXPERIMENTAL_CONTEXT,
+            },
+            ckpt_path,
+        )
+        save_model_metadata(
+            ckpt_path,
+            build_model_metadata(
+                model_id=f"temporal_{arch}_{protocol}",
+                task="multi_step_attack_forecasting",
+                dataset="CIC-IDS2017",
+                model_name=f"{arch.upper()}WorldModel",
+                artifact_path=ckpt_path,
+                feature_columns=split.feature_cols,
+                class_names=STAGE_ORDER,
+                protocol=protocol,
+                is_temporal_suitable=True,
+                is_forecasting=True,
+                random_seed=seed,
+                optimal_threshold=val_opt_thr,
+                calibration_method=(
+                    "per_horizon_temperature_scaling_val_nll"
+                    if per_horizon_temp
+                    else "temperature_scaled_validation_nll"
+                ),
+                temperature=chosen_temp,
+                hyperparameters={
+                    "epochs": epochs,
+                    "batch_size": batch_size,
+                    "lr": lr,
+                    "hidden_dim": hidden_dim,
+                    "num_layers": num_layers,
+                    "dropout": dropout,
+                    "loss_type": loss_type,
+                },
+                metrics_summary={
+                    "val_avg_pr_auc": val_cal["avg_pr_auc"],
+                    "test_avg_pr_auc": test_cal["avg_pr_auc"],
+                    "test_avg_roc_auc": test_cal["avg_roc_auc"],
+                    "test_avg_brier_raw": test_uncal["avg_brier"],
+                    "test_avg_brier_cal": test_cal["avg_brier"],
+                    "test_avg_f1_at_0_5": test_cal["avg_f1"],
+                    "test_avg_f1_at_val_thr": test_cal_tuned["avg_f1"],
+                    "test_avg_stage_macro_f1": test_cal["avg_stage_macro_f1"],
+                },
+            ),
+        )
 
     n_params = int(sum(p.numel() for p in model.parameters()))
     logger.info(
-        "[%s/%s] ep=%d/%d (%.1fs, params=%d) | test_pr_auc=%.4f test_f1=%.4f brier=%.4f->%.4f (T=%.2f) stage_mf1=%.4f",
+        "[%s/%s seed=%d] ep=%d/%d (%.1fs, params=%d) | test_pr=%.4f f1@0.5=%.4f f1@val(%.2f)=%.4f brier=%.4f->%.4f stage_mf1=%.4f",
         protocol,
         arch,
+        seed,
         best_epoch,
         len(history),
         train_s,
         n_params,
         test_cal["avg_pr_auc"],
         test_cal["avg_f1"],
+        val_opt_thr,
+        test_cal_tuned["avg_f1"],
         test_uncal["avg_brier"],
         test_cal["avg_brier"],
-        temperature,
         test_cal["avg_stage_macro_f1"],
     )
 
     return {
         "arch": arch,
         "protocol": protocol,
+        "seed": seed,
+        "loss_type": loss_type,
         "checkpoint": str(ckpt_path),
         "n_params": n_params,
         "best_epoch": best_epoch,
         "epochs_run": len(history),
         "train_seconds": train_s,
-        "temperature": temperature,
+        "temperature": chosen_temp,
+        "scalar_temperature": scalar_temp,
+        "per_horizon_temperatures": horizon_temps,
+        "val_tuned_threshold": val_opt_thr,
         "history": history,
         "val_calibrated": {
             "avg_f1": val_cal["avg_f1"],
@@ -314,6 +417,10 @@ def _train_single_arch(
             "horizons_t1_rel_curve": test_uncal["horizons"]["t+1"].get("reliability_curve", []),
         },
         "test_calibrated": test_cal,
+        "test_calibrated_at_val_threshold": {
+            "threshold": val_opt_thr,
+            "avg_f1": test_cal_tuned["avg_f1"],
+        },
     }
 
 
@@ -371,34 +478,70 @@ def _write_report(payload: dict[str, Any], cal_payload: dict[str, Any]) -> None:
 
 
 def main() -> None:
+    parser = argparse.ArgumentParser(description="Train & evaluate PyTorch temporal forecasting models.")
+    parser.add_argument("--archs", type=str, default="gru,lstm,transformer", help="Comma-separated list (e.g. gru,gru_v2,lstm,transformer)")
+    parser.add_argument("--loss", choices=["bce", "focal"], default="bce")
+    parser.add_argument("--no-clock", action="store_true", help="Exclude sin_time/cos_time for clock-ablation evaluation.")
+    parser.add_argument("--per-horizon-temp", action="store_true")
+    parser.add_argument("--seed", type=int, default=RANDOM_SEED)
+    parser.add_argument("--epochs", type=int, default=40)
+    parser.add_argument("--hidden-dim", type=int, default=64)
+    parser.add_argument("--dropout", type=float, default=0.2)
+    parser.add_argument("--output-suffix", type=str, default="")
+    parser.add_argument("--no-save-models", action="store_true")
+    args = parser.parse_args()
+
     ensure_directories()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
     t0 = time.perf_counter()
 
+    include_clock = not args.no_clock
+    save_artifacts = not args.no_save_models
     meta = json.loads((PROCESSED_CICIDS_DIR / "cicids2017_metadata.json").read_text(encoding="utf-8"))
     base_cols: list[str] = meta["window_feature_columns"]
     win_df = pd.read_csv(PROCESSED_CICIDS_DIR / "cicids2017_windows_1min.csv")
 
-    archs = ["gru", "lstm", "transformer"]
+    archs = [a.strip().lower() for a in args.archs.split(",") if a.strip()]
     results: dict[str, Any] = {}
+    out_dir = TRAINED_MODELS_DIR / "temporal"
 
     for protocol in ("cross_day", "within_block"):
-        split = build_sequence_split(win_df, base_cols, protocol=protocol)
+        split = build_sequence_split(
+            win_df, base_cols, protocol=protocol, include_clock_features=include_clock
+        )
+        # Save scaler once per protocol (eliminates redundant writes inside arch loop)
+        if save_artifacts:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            joblib.dump(split.preprocessor, out_dir / f"scaler_{protocol}.joblib")
+
         logger.info(
-            "Protocol=%s | X_train=%s X_val=%s X_test=%s",
+            "Protocol=%s | clock=%s | X_train=%s X_val=%s X_test=%s",
             protocol,
+            include_clock,
             split.X_train.shape,
             split.X_val.shape,
             split.X_test.shape,
         )
         proto_models: dict[str, Any] = {}
         for arch in archs:
-            proto_models[arch] = _train_single_arch(arch, split, protocol=protocol)
+            proto_models[arch] = _train_single_arch(
+                arch,
+                split,
+                protocol=protocol,
+                epochs=args.epochs,
+                hidden_dim=args.hidden_dim,
+                dropout=args.dropout,
+                seed=args.seed,
+                loss_type=args.loss,
+                per_horizon_temp=args.per_horizon_temp,
+                save_artifacts=save_artifacts,
+            )
         results[protocol] = {
             "n_train": int(len(split.X_train)),
             "n_val": int(len(split.X_val)),
             "n_test": int(len(split.X_test)),
             "input_features": len(split.feature_cols),
+            "include_clock_features": include_clock,
             "train_attack_rate": round(float(split.y_atk_train.mean()), 4),
             "val_attack_rate": round(float(split.y_atk_val.mean()), 4),
             "test_attack_rate": round(float(split.y_atk_test.mean()), 4),
@@ -423,7 +566,13 @@ def main() -> None:
 
     payload = {
         "phase": 4,
+        "schema_version": REGISTRY_SCHEMA_VERSION,
         "is_forecasting": True,
+        "evaluation_context": EXPERIMENTAL_CONTEXT,
+        "seed": args.seed,
+        "loss_type": args.loss,
+        "include_clock_features": include_clock,
+        "per_horizon_temperature": args.per_horizon_temp,
         "runtime_seconds": round(time.perf_counter() - t0, 2),
         "history_length": HISTORY_LENGTH,
         "forecast_horizon": FORECAST_HORIZON,
@@ -433,14 +582,20 @@ def main() -> None:
         "cross_day": results["cross_day"],
         "within_block": results["within_block"],
     }
-    (EXPERIMENTS_DIR / "phase4_temporal_models.json").write_text(
+    suffix = f"_{args.output_suffix}" if args.output_suffix else ("_no_clock" if args.no_clock else "")
+    (EXPERIMENTS_DIR / f"phase4_temporal_models{suffix}.json").write_text(
         json.dumps(payload, indent=2), encoding="utf-8"
     )
 
     # Save Phase 5 calibration & multi-step summary separately for clarity
     cal_payload = {
         "phase": 5,
-        "method": "Temperature scaling (Platt-style scalar T minimized on validation NLL)",
+        "schema_version": REGISTRY_SCHEMA_VERSION,
+        "method": (
+            "Per-horizon temperature scaling (minimized on validation NLL)"
+            if args.per_horizon_temp
+            else "Temperature scaling (Platt-style scalar T minimized on validation NLL)"
+        ),
         "selected_cross_day_model": sel_cd,
         "selected_within_block_model": sel_wb,
         "cross_day_calibration": {
@@ -468,10 +623,11 @@ def main() -> None:
             for a, r in results["within_block"]["models"].items()
         },
     }
-    (EXPERIMENTS_DIR / "phase5_calibration_multistep.json").write_text(
+    (EXPERIMENTS_DIR / f"phase5_calibration_multistep{suffix}.json").write_text(
         json.dumps(cal_payload, indent=2), encoding="utf-8"
     )
-    _write_report(payload, cal_payload)
+    if not suffix:
+        _write_report(payload, cal_payload)
     logger.info(
         "Phase 4 & 5 complete in %.1fs | selected cross_day=%s within_block=%s",
         payload["runtime_seconds"],

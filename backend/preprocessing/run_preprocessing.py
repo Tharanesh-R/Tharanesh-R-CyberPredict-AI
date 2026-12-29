@@ -6,9 +6,13 @@ from __future__ import annotations
 
 import json
 import logging
-import resource
 import time
 from pathlib import Path
+
+try:
+    import resource  # Linux/macOS only
+except ImportError:  # pragma: no cover - Windows fallback
+    resource = None  # type: ignore[assignment]
 
 from backend.app.config import REPORTS_DIR, ensure_directories
 from backend.preprocessing.cicids_pipeline import run_cicids_preprocessing
@@ -22,9 +26,17 @@ logger = logging.getLogger(__name__)
 
 
 def _peak_rss_mb() -> float:
-    """Return peak resident set size in MiB (Linux getrusage)."""
-    rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    return round(rss_kb / 1024.0, 2)
+    """Return peak resident set size in MiB (cross-platform with Linux getrusage)."""
+    if resource is not None:
+        rss_kb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
+        return round(rss_kb / 1024.0, 2)
+    try:
+        import tracemalloc
+
+        _, peak = tracemalloc.get_traced_memory()
+        return round(peak / (1024.0 * 1024.0), 2)
+    except Exception:
+        return 0.0
 
 
 def _write_markdown_report(cicids_meta: dict, ton_meta: dict, runtime_s: float, peak_mb: float) -> Path:

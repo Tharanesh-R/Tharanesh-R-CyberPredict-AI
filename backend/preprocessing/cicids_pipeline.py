@@ -38,8 +38,10 @@ from backend.app.config import (
     ensure_directories,
 )
 from backend.preprocessing.cicids_parser import (
+    audit_and_sanitize_negative_anomalies,
     clean_numeric_frame,
     deduplicate_column_names,
+    identify_constant_columns,
     normalize_label,
     parse_cicids_timestamps,
     shannon_entropy,
@@ -316,8 +318,19 @@ def run_cicids_preprocessing(
     output_dir: Path = PROCESSED_CICIDS_DIR,
     chunk_size: int = CHUNK_SIZE,
     horizon: int = FORECAST_HORIZON,
+    sanitize_negative_artifacts: bool = True,
+    deduplicate_windows: bool = False,
 ) -> dict[str, Any]:
-    """Stream-process GeneratedLabelledFlows.zip into clean temporal and flow artifacts."""
+    """Stream-process GeneratedLabelledFlows.zip into clean temporal and flow artifacts.
+
+    Args:
+        sanitize_negative_artifacts: Replace impossible negative CICFlowMeter values
+            (e.g., Flow Duration < 0, Flow Bytes/s < 0) with NaN while preserving
+            legitimate -1 sentinels in Init_Win_bytes_*.
+        deduplicate_windows: If True, exclude exact duplicate flows from 1-min window
+            aggregates as well as the flow sample (default False preserves exact
+            Phase 2 flow-count baseline totals).
+    """
     ensure_directories()
     output_dir.mkdir(parents=True, exist_ok=True)
     if not zip_path.exists():
@@ -329,6 +342,7 @@ def run_cicids_preprocessing(
     global_labels: Counter[str] = Counter()
     global_nan: Counter[str] = Counter()
     global_inf: Counter[str] = Counter()
+    global_neg: Counter[str] = Counter()
     total_raw_rows = 0
     total_empty_rows = 0
     total_valid_rows = 0
@@ -418,12 +432,17 @@ def run_cicids_preprocessing(
                     if chunk.empty:
                         continue
 
-                    # Clean numerics
+                    # Clean numerics & audit negative CICFlowMeter artifacts
                     chunk, c_nan, c_inf = clean_numeric_frame(chunk, numeric_cols)
+                    chunk, c_neg = audit_and_sanitize_negative_anomalies(
+                        chunk, sanitize_to_nan=sanitize_negative_artifacts
+                    )
                     for k, v in c_nan.items():
                         sess_nan[k] += v
                     for k, v in c_inf.items():
                         sess_inf[k] += v
+                    for k, v in c_neg.items():
+                        global_neg[k] += v
 
                     # Exact duplicate detection via lightweight 64-bit hash tuple
                     hash_cols = [
@@ -457,19 +476,21 @@ def run_cicids_preprocessing(
                         max_ts = c_max
 
                     # Aggregate into 1-minute chronological windows
-                    minute_bins = ts.dt.floor("min")
-                    chunk["_minute"] = minute_bins.values
-                    for m_ts, grp in chunk.groupby("_minute", sort=False):
+                    win_src = chunk.loc[~dup_mask] if deduplicate_windows else chunk
+                    minute_bins = ts.loc[~dup_mask].dt.floor("min") if deduplicate_windows else ts.dt.floor("min")
+                    win_chunk = win_src.copy()
+                    win_chunk["_minute"] = minute_bins.values
+                    for m_ts, grp in win_chunk.groupby("_minute", sort=False):
                         m_key = pd.Timestamp(m_ts)
                         acc = minute_accs.get(m_key)
                         if acc is None:
                             acc = MinuteAccumulator()
                             minute_accs[m_key] = acc
                         acc.update_from_group(grp)
+                    del win_chunk
 
                     # Keep a deduplicated compact sample chunk for static/flow detection
                     dedup_chunk = chunk.loc[~dup_mask].copy()
-                    dedup_chunk.drop(columns=["_minute"], inplace=True)
                     dedup_chunk["timestamp_iso"] = ts.loc[~dup_mask].dt.strftime("%Y-%m-%dT%H:%M:%S").values
                     dedup_chunk["session_id"] = np.int8(sess_idx)
                     dedup_chunk["stage"] = dedup_chunk["Label"].map(CICIDS_LABEL_TO_STAGE)
@@ -582,16 +603,20 @@ def run_cicids_preprocessing(
         "y_any_attack_nextK",
     } | {c for c in num_win_cols if c.startswith(("y_", "cnt_"))}
     win_feature_cols = [c for c in num_win_cols if c not in meta_or_target]
+    constant_win_cols = identify_constant_columns(windows_df, win_feature_cols)
 
     stage_dist = {s: int(windows_df[f"cnt_{s}"].sum()) for s in STAGE_ORDER}
     window_stage_dist = windows_df["active_attack_stage"].value_counts().to_dict()
 
     metadata: dict[str, Any] = {
+        "schema_version": "2.0.0",
         "dataset": "CIC-IDS2017 (GeneratedLabelledFlows.zip - TrafficLabelling)",
         "source_path": str(zip_path),
         "is_temporal_suitable": True,
         "temporal_resolution": "1min",
         "forecast_horizon_steps": horizon,
+        "sanitize_negative_artifacts": bool(sanitize_negative_artifacts),
+        "deduplicate_windows": bool(deduplicate_windows),
         "total_raw_rows": total_raw_rows,
         "total_empty_rows_dropped": total_empty_rows,
         "total_invalid_timestamp_rows": total_invalid_ts,
@@ -607,6 +632,7 @@ def run_cicids_preprocessing(
         "global_stage_flow_counts": stage_dist,
         "global_nan_counts": dict(global_nan.most_common()),
         "global_inf_counts": dict(global_inf.most_common()),
+        "global_negative_artifact_counts": dict(global_neg.most_common()),
         "window_count": int(len(windows_df)),
         "window_time_blocks": int(windows_df["time_block_id"].nunique()),
         "window_attack_count": int(windows_df["is_attack_window"].sum()),
@@ -614,6 +640,7 @@ def run_cicids_preprocessing(
         "window_full_horizon_count": int(windows_df["has_full_horizon"].sum()),
         "window_active_stage_counts": window_stage_dist,
         "window_feature_columns": win_feature_cols,
+        "constant_window_features": constant_win_cols,
         "flow_sample_rows": sample_row_count,
         "flow_ml_feature_columns": ml_feature_cols,
         "rare_class_limitations": RARE_CLASSES_NOTE,
