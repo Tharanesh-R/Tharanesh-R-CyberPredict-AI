@@ -1,34 +1,81 @@
-import React, { useEffect, useState } from 'react';
-import { api, fmtNum } from '../services/api';
+import React, { useCallback, useEffect, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
+import { useLiveData } from '../context/LiveDataContext';
+import { api } from '../services/api';
+import { fmtDateTime, fmtNum } from '../services/formatters';
+import type {
+  AnomalyStatus,
+  LiveLogEntry,
+  NetworkInterface,
+  RuleConfig,
+  TrainInfoResponse,
+} from '../types/api';
+import { KpiCard } from '../components/KpiCard';
+import { EmptyState, NoticeBanner } from '../components/StateViews';
 import { DatasetManagementPage } from './DatasetManagementPage';
 
+/** All 16 fields matching backend/api/live_routes.py RuleConfigInput */
+const RULE_FIELDS: Array<{
+  key: keyof RuleConfig;
+  label: string;
+  min: number;
+  max: number;
+  step?: number;
+}> = [
+  { key: 'port_scan_min_ports', label: 'Port Scan Min Ports', min: 2, max: 500 },
+  { key: 'port_scan_window_s', label: 'Observation Window (s)', min: 5, max: 600, step: 1 },
+  { key: 'min_conn_attempts', label: 'Min Connection Attempts', min: 2, max: 500 },
+  { key: 'repeated_attempt_threshold', label: 'Repeated TCP Threshold', min: 2, max: 1000 },
+  { key: 'common_port_repeated_threshold', label: 'Common Port (53/80/443) Thr', min: 5, max: 2000 },
+  { key: 'configured_dns_tcp_threshold', label: 'Configured DNS/53 Thr', min: 10, max: 5000 },
+  { key: 'high_freq_conn_threshold', label: 'High-Freq Multi-Port Thr', min: 5, max: 5000 },
+  { key: 'high_freq_single_dst_threshold', label: 'High-Freq Single-Dst Thr', min: 5, max: 5000 },
+  { key: 'high_freq_common_dst_threshold', label: 'High-Freq Common-Dst Thr', min: 10, max: 5000 },
+  { key: 'high_freq_min_distinct_ports', label: 'High-Freq Min Distinct Ports', min: 2, max: 500 },
+  { key: 'failed_conn_rst_threshold', label: 'Refused RST Burst Thr', min: 2, max: 500 },
+  { key: 'syn_timeout_s', label: 'SYN Timeout (s)', min: 1, max: 60, step: 0.5 },
+  { key: 'syn_anomaly_min_attempts', label: 'Unanswered SYN Min Attempts', min: 3, max: 500 },
+  { key: 'syn_anomaly_unanswered_ratio', label: 'Unanswered SYN Ratio (0.3–1.0)', min: 0.3, max: 1.0, step: 0.05 },
+  { key: 'abnormal_bytes_per_sec_threshold', label: 'Abnormal Throughput (B/s)', min: 100000, max: 5000000000 },
+  { key: 'alert_cooldown_s', label: 'Alert Deduplication Cooldown (s)', min: 1, max: 300, step: 1 },
+];
+
 export const SettingsPage: React.FC = () => {
+  const { health } = useLiveData();
   const [tab, setTab] = useState<'config' | 'system' | 'datasets'>('config');
-  const [ifaces, setIfaces] = useState<any[]>([]);
-  const [labCfg, setLabCfg] = useState<any>({
+  const [ifaces, setIfaces] = useState<NetworkInterface[]>([]);
+  const [labCfg, setLabCfg] = useState({
     preferred_interface: 'wlan0',
     rolling_window_s: 60,
     target_ip: '',
     authorized_lab_ips: '',
   });
-  const [rules, setRules] = useState<any>(null);
-  const [anomaly, setAnomaly] = useState<any>(null);
+  const [rules, setRules] = useState<RuleConfig | null>(null);
+  const [anomaly, setAnomaly] = useState<AnomalyStatus | null>(null);
   const [wifiNote, setWifiNote] = useState<string>('');
   const [cfgMsg, setCfgMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [ruleMsg, setRuleMsg] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+  const [savingCfg, setSavingCfg] = useState(false);
+  const [savingRules, setSavingRules] = useState(false);
 
-  const [health, setHealth] = useState<any>(null);
-  const [trainInfo, setTrainInfo] = useState<any>(null);
-  const [logs, setLogs] = useState<any[]>([]);
+  const [trainInfo, setTrainInfo] = useState<TrainInfoResponse | null>(null);
+  const [logs, setLogs] = useState<LiveLogEntry[]>([]);
 
-  const loadLogs = () => api.liveLogs(60).then((r) => setLogs(r.logs || [])).catch(() => null);
+  const loadLogs = useCallback(
+    () =>
+      api
+        .liveLogs(80)
+        .then((r) => setLogs(r.logs || []))
+        .catch(() => null),
+    []
+  );
 
   useEffect(() => {
     api.liveInterfaces().then((r) => setIfaces(r.interfaces || [])).catch(() => null);
     api
       .liveConfig()
       .then((r) => {
-        const c = r.config || {};
+        const c = r.config || ({} as any);
         setLabCfg({
           preferred_interface: c.preferred_interface || 'wlan0',
           rolling_window_s: c.rolling_window_s || 60,
@@ -36,18 +83,18 @@ export const SettingsPage: React.FC = () => {
           authorized_lab_ips: (c.authorized_lab_ips || []).join(', '),
         });
         setWifiNote(c.wifi_visibility_note || '');
-        setAnomaly(r.anomaly_detection || null);
+        setAnomaly((r.anomaly_detection as AnomalyStatus) || null);
       })
       .catch(() => null);
     api.liveRules().then((r) => setRules(r.config || null)).catch(() => null);
-    api.health().then(setHealth).catch(() => null);
     api.triggerTrainInfo('verify').then(setTrainInfo).catch(() => null);
     loadLogs();
-  }, []);
+  }, [loadLogs]);
 
   const saveLabConfig = async (e: React.FormEvent) => {
     e.preventDefault();
     setCfgMsg(null);
+    setSavingCfg(true);
     try {
       const ips = String(labCfg.authorized_lab_ips || '')
         .split(',')
@@ -68,7 +115,9 @@ export const SettingsPage: React.FC = () => {
       });
       setCfgMsg({ kind: 'ok', text: 'Safe lab configuration saved.' });
     } catch (err: any) {
-      setCfgMsg({ kind: 'err', text: err.message || String(err) });
+      setCfgMsg({ kind: 'err', text: err?.message || String(err) });
+    } finally {
+      setSavingCfg(false);
     }
   };
 
@@ -76,16 +125,15 @@ export const SettingsPage: React.FC = () => {
     e.preventDefault();
     if (!rules) return;
     setRuleMsg(null);
+    setSavingRules(true);
     try {
-      const numeric: Record<string, number> = {};
-      Object.entries(rules).forEach(([k, v]) => {
-        numeric[k] = Number(v);
-      });
-      const res = await api.updateLiveRules(numeric);
+      const res = await api.updateLiveRules(rules);
       setRules(res.config);
-      setRuleMsg({ kind: 'ok', text: 'Detection thresholds updated.' });
+      setRuleMsg({ kind: 'ok', text: 'All 16 detection thresholds updated.' });
     } catch (err: any) {
-      setRuleMsg({ kind: 'err', text: err.message || String(err) });
+      setRuleMsg({ kind: 'err', text: err?.message || String(err) });
+    } finally {
+      setSavingRules(false);
     }
   };
 
@@ -109,15 +157,19 @@ export const SettingsPage: React.FC = () => {
             <div className="card-header" style={{ marginBottom: 0 }}>
               <div>
                 <div className="card-title">Network Interface &amp; Safe Lab Configuration</div>
-                <div className="card-sub">Only private RFC1918 or loopback lab IPs are accepted — public/third-party IPs are rejected.</div>
+                <div className="card-sub">
+                  Only private RFC1918 or loopback lab IPs are accepted — public/third-party IPs are rejected.
+                </div>
               </div>
-              <button type="submit" className="btn btn-primary">Save Configuration</button>
+              <button type="submit" className="btn btn-primary" disabled={savingCfg}>
+                {savingCfg ? 'Saving...' : 'Save Configuration'}
+              </button>
             </div>
 
             {cfgMsg && (
-              <div className={cfgMsg.kind === 'ok' ? 'notice notice-ok' : 'notice notice-error'}>
-                <div>{cfgMsg.text}</div>
-              </div>
+              <NoticeBanner variant={cfgMsg.kind === 'ok' ? 'ok' : 'error'}>
+                {cfgMsg.text}
+              </NoticeBanner>
             )}
 
             <div className="grid-2">
@@ -128,6 +180,7 @@ export const SettingsPage: React.FC = () => {
                   value={labCfg.preferred_interface}
                   onChange={(e) => setLabCfg({ ...labCfg, preferred_interface: e.target.value })}
                 >
+                  {ifaces.length === 0 && <option value={labCfg.preferred_interface}>{labCfg.preferred_interface}</option>}
                   {ifaces.map((i) => (
                     <option key={i.name} value={i.name}>
                       {i.name} ({i.kind}, {i.state}{i.ipv4?.[0] ? ` · ${i.ipv4[0]}` : ''})
@@ -138,12 +191,12 @@ export const SettingsPage: React.FC = () => {
               <div className="field-group">
                 <label className="field-label">Default Rolling Window (seconds)</label>
                 <input
-                  className="input"
+                  className="input mono"
                   type="number"
                   min={10}
                   max={600}
                   value={labCfg.rolling_window_s}
-                  onChange={(e) => setLabCfg({ ...labCfg, rolling_window_s: e.target.value })}
+                  onChange={(e) => setLabCfg({ ...labCfg, rolling_window_s: Number(e.target.value) })}
                 />
               </div>
               <div className="field-group">
@@ -154,7 +207,7 @@ export const SettingsPage: React.FC = () => {
                   value={labCfg.target_ip}
                   onChange={(e) => setLabCfg({ ...labCfg, target_ip: e.target.value })}
                 />
-                <span className="field-hint">Private/loopback only, e.g. 10.1.140.21 or 10.153.251.176</span>
+                <span className="field-hint">Private/loopback only, e.g. 10.1.140.21</span>
               </div>
               <div className="field-group">
                 <label className="field-label">Authorized Lab IPs (comma-separated)</label>
@@ -168,9 +221,9 @@ export const SettingsPage: React.FC = () => {
             </div>
 
             {wifiNote && (
-              <div className="notice notice-info">
-                <div><strong>Wi-Fi Visibility:</strong> {wifiNote}</div>
-              </div>
+              <NoticeBanner variant="info">
+                <strong>Wi-Fi Visibility:</strong> {wifiNote}
+              </NoticeBanner>
             )}
           </form>
 
@@ -178,42 +231,39 @@ export const SettingsPage: React.FC = () => {
             <form className="card stack-16" onSubmit={saveRules}>
               <div className="card-header" style={{ marginBottom: 0 }}>
                 <div>
-                  <div className="card-title">Rule-Based Detection Thresholds</div>
-                  <div className="card-sub">Changes apply immediately without modifying trained ML models or feature schemas</div>
+                  <div className="card-title">Rule-Based Detection Thresholds (All 16 Parameters)</div>
+                  <div className="card-sub">
+                    Matches FastAPI <span className="mono">RuleConfigInput</span> schema; changes apply live without altering ML models
+                  </div>
                 </div>
-                <button type="submit" className="btn btn-primary">Update Thresholds</button>
+                <button type="submit" className="btn btn-primary" disabled={savingRules}>
+                  {savingRules ? 'Updating...' : 'Update Thresholds'}
+                </button>
               </div>
 
               {ruleMsg && (
-                <div className={ruleMsg.kind === 'ok' ? 'notice notice-ok' : 'notice notice-error'}>
-                  <div>{ruleMsg.text}</div>
-                </div>
+                <NoticeBanner variant={ruleMsg.kind === 'ok' ? 'ok' : 'error'}>
+                  {ruleMsg.text}
+                </NoticeBanner>
               )}
 
-              <div className="grid-3">
-                {[
-                  ['port_scan_min_ports', 'Port Scan Min Ports', 2, 500],
-                  ['port_scan_window_s', 'Observation Window (s)', 5, 600],
-                  ['min_conn_attempts', 'Min Connection Attempts', 2, 500],
-                  ['repeated_attempt_threshold', 'Repeated TCP Threshold', 2, 1000],
-                  ['common_port_repeated_threshold', 'Common Port (53/80/443) Thr', 5, 2000],
-                  ['configured_dns_tcp_threshold', 'Configured DNS/53 Thr', 10, 5000],
-                  ['high_freq_conn_threshold', 'High-Freq Multi-Port Thr', 5, 5000],
-                  ['high_freq_single_dst_threshold', 'High-Freq Single-Dst Thr', 5, 5000],
-                  ['failed_conn_rst_threshold', 'Refused RST Burst Thr', 2, 500],
-                  ['syn_anomaly_min_attempts', 'Unanswered SYN Min Attempts', 3, 500],
-                  ['abnormal_bytes_per_sec_threshold', 'Abnormal Throughput (B/s)', 100000, 5000000000],
-                  ['alert_cooldown_s', 'Alert Deduplication Cooldown (s)', 1, 300],
-                ].map(([key, label, min, max]) => (
-                  <div className="field-group" key={String(key)}>
-                    <label className="field-label">{label}</label>
+              <div className="grid-4">
+                {RULE_FIELDS.map((field) => (
+                  <div className="field-group" key={field.key}>
+                    <label className="field-label">{field.label}</label>
                     <input
                       className="input mono"
                       type="number"
-                      min={Number(min)}
-                      max={Number(max)}
-                      value={rules[String(key)] ?? ''}
-                      onChange={(e) => setRules({ ...rules, [String(key)]: e.target.value })}
+                      min={field.min}
+                      max={field.max}
+                      step={field.step ?? 1}
+                      value={rules[field.key] ?? ''}
+                      onChange={(e) =>
+                        setRules({
+                          ...rules,
+                          [field.key]: Number(e.target.value),
+                        })
+                      }
                     />
                   </div>
                 ))}
@@ -226,7 +276,7 @@ export const SettingsPage: React.FC = () => {
               <div className="card-title">Unknown Activity Detection (Future Roadmap)</div>
               <span className="badge badge-muted">{anomaly?.status || 'NOT_IMPLEMENTED'}</span>
             </div>
-            <p style={{ fontSize: 12.5, color: 'var(--text-secondary)' }}>
+            <p className="text-secondary" style={{ fontSize: 12.5 }}>
               {anomaly?.description ||
                 'Architecture stub prepared for future Isolation Forest-based anomaly detection. Not yet trained, integrated, or active.'}
             </p>
@@ -237,55 +287,78 @@ export const SettingsPage: React.FC = () => {
       {tab === 'system' && (
         <>
           {!health ? (
-            <div className="state-box">Checking system health...</div>
+            <NoticeBanner variant="error">
+              Health endpoint unavailable. Verify that the FastAPI backend is running on port 8000.
+            </NoticeBanner>
           ) : (
             <>
               <div className="grid-4">
-                <div className="card">
-                  <div className="kpi-label">Offline Mode</div>
-                  <div className="kpi-value" style={{ fontSize: 20, color: 'var(--status-ok)' }}>
-                    {health.offline_ready ? 'READY' : 'CHECK'}
-                  </div>
-                  <div className="kpi-foot">No internet required</div>
-                </div>
-                <div className="card">
-                  <div className="kpi-label">Compute Device</div>
-                  <div className="kpi-value" style={{ fontSize: 20 }}>{String(health.device).toUpperCase()}</div>
-                  <div className="kpi-foot">PyTorch {health.torch}</div>
-                </div>
-                <div className="card">
-                  <div className="kpi-label">Host RAM</div>
-                  <div className="kpi-value" style={{ fontSize: 20 }}>{fmtNum(health.memory_total_mb)} MiB</div>
-                  <div className="kpi-foot">Available: {fmtNum(health.memory_available_mb)} MiB</div>
-                </div>
-                <div className="card">
-                  <div className="kpi-label">Python Runtime</div>
-                  <div className="kpi-value" style={{ fontSize: 20 }}>{health.python}</div>
-                  <div className="kpi-foot">XGB {health.xgboost || 'N/A'} · SHAP {health.shap || 'N/A'}</div>
-                </div>
+                <KpiCard
+                  label="Offline Mode"
+                  value={health.offline_ready ? 'READY' : 'CHECK'}
+                  valueSize={20}
+                  valueColor="var(--status-ok)"
+                  foot="No internet required"
+                  tone="ok"
+                />
+                <KpiCard
+                  label="Compute Device"
+                  value={String(health.device).toUpperCase()}
+                  valueSize={20}
+                  foot={`PyTorch ${health.torch}`}
+                  tone="blue"
+                />
+                <KpiCard
+                  label="Host RAM"
+                  value={health.memory_total_mb ? `${fmtNum(health.memory_total_mb)} MiB` : 'N/A'}
+                  valueSize={20}
+                  foot={
+                    health.memory_available_mb
+                      ? `Available: ${fmtNum(health.memory_available_mb)} MiB`
+                      : 'Linux /proc/meminfo unavailable'
+                  }
+                />
+                <KpiCard
+                  label="Python Runtime"
+                  value={health.python}
+                  valueSize={20}
+                  foot={`XGB ${health.xgboost || 'N/A'} · SHAP ${health.shap || 'N/A'}`}
+                />
               </div>
 
               <div className="grid-2">
                 <div className="card">
-                  <div className="card-header"><div className="card-title">Saved Model Artifacts</div></div>
-                  <div className="field-label" style={{ marginBottom: 6 }}>Temporal World Models (PyTorch)</div>
+                  <div className="card-header">
+                    <div className="card-title">Saved Model Artifacts</div>
+                  </div>
+                  <div className="field-label" style={{ marginBottom: 6 }}>
+                    Temporal World Models (PyTorch)
+                  </div>
                   <ul className="mono" style={{ fontSize: 12, paddingLeft: 18, color: 'var(--accent-blue)' }}>
-                    {(health.trained_temporal_checkpoints || []).map((c: string) => <li key={c}>{c}</li>)}
+                    {(health.trained_temporal_checkpoints || []).map((c) => (
+                      <li key={c}>{c}</li>
+                    ))}
                   </ul>
-                  <div className="field-label" style={{ margin: '12px 0 6px' }}>Flow Detection Models</div>
-                  <ul className="mono" style={{ fontSize: 12, paddingLeft: 18, color: 'var(--text-secondary)' }}>
-                    {(health.trained_detection_models || []).map((c: string) => <li key={c}>{c}</li>)}
+                  <div className="field-label" style={{ margin: '12px 0 6px' }}>
+                    Flow Detection Models
+                  </div>
+                  <ul className="mono text-secondary" style={{ fontSize: 12, paddingLeft: 18 }}>
+                    {(health.trained_detection_models || []).map((c) => (
+                      <li key={c}>{c}</li>
+                    ))}
                   </ul>
                 </div>
 
                 <div className="card">
-                  <div className="card-header"><div className="card-title">Offline Retraining Commands</div></div>
-                  <p style={{ fontSize: 12.5, color: 'var(--text-secondary)', marginBottom: 10 }}>
-                    {trainInfo?.message}
+                  <div className="card-header">
+                    <div className="card-title">Offline Retraining Commands</div>
+                  </div>
+                  <p className="text-secondary" style={{ fontSize: 12.5, marginBottom: 10 }}>
+                    {trainInfo?.message || 'Retraining commands unavailable.'}
                   </p>
                   {trainInfo?.commands && (
-                    <div className="stack-16" style={{ gap: 8 }}>
-                      {Object.entries(trainInfo.commands).map(([k, cmd]: any) => (
+                    <div className="stack-12">
+                      {Object.entries(trainInfo.commands).map(([k, cmd]) => (
                         <div key={k} className="code-block">
                           <div className="field-hint" style={{ marginBottom: 2 }}>{k}</div>
                           {cmd}
@@ -302,12 +375,16 @@ export const SettingsPage: React.FC = () => {
             <div className="card-header">
               <div>
                 <div className="card-title">Event Logs</div>
-                <div className="card-sub">Latest monitoring lifecycle, configuration, and rule alert events</div>
+                <div className="card-sub">
+                  Latest monitoring lifecycle, configuration, and rule alert events
+                </div>
               </div>
-              <button className="btn" onClick={loadLogs}>Refresh Logs</button>
+              <button className="btn btn-sm" onClick={loadLogs}>
+                <RefreshCw size={12} /> Refresh Logs
+              </button>
             </div>
             {logs.length === 0 ? (
-              <div className="state-box">No events logged yet in this session.</div>
+              <EmptyState title="No events logged yet in this session" />
             ) : (
               <div className="table-wrap">
                 <table>
@@ -320,11 +397,21 @@ export const SettingsPage: React.FC = () => {
                     </tr>
                   </thead>
                   <tbody>
-                    {logs.map((l: any, idx: number) => (
+                    {logs.map((l, idx) => (
                       <tr key={`${l.timestamp}-${idx}`}>
-                        <td className="mono" style={{ fontSize: 11.5 }}>{String(l.timestamp).replace('T', ' ').slice(0, 19)}</td>
+                        <td className="mono" style={{ fontSize: 11.5 }}>
+                          {fmtDateTime(l.timestamp)}
+                        </td>
                         <td>
-                          <span className={l.level === 'WARNING' || l.level === 'ERROR' ? 'badge badge-warn' : 'badge badge-muted'}>
+                          <span
+                            className={
+                              l.level === 'ERROR'
+                                ? 'badge badge-crit'
+                                : l.level === 'WARNING'
+                                  ? 'badge badge-warn'
+                                  : 'badge badge-muted'
+                            }
+                          >
                             {l.level}
                           </span>
                         </td>
