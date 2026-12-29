@@ -35,6 +35,12 @@ from backend.app.config import (
 from backend.explainability.explainer import explain_single_flow_vector
 from backend.forecasting.forecaster import TemporalForecastEngine
 from backend.mitre.mitre_mapper import MitreMapper
+from backend.models.registry import (
+    EXPERIMENTAL_CONTEXT,
+    REGISTRY_SCHEMA_VERSION,
+    inspect_existing_models,
+    summarize_prediction_confidence,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api")
@@ -61,6 +67,17 @@ def _get_cicids_detector(kind: str = "binary") -> dict[str, Any]:
         p = TRAINED_MODELS_DIR / "detection_cicids" / fname
         if not p.exists():
             raise HTTPException(status_code=503, detail=f"Trained detector missing: {p.name}")
+        _model_cache[key] = joblib.load(p)
+    return _model_cache[key]
+
+
+def _get_ton_iot_detector(kind: str = "binary") -> dict[str, Any]:
+    key = f"ton_iot_{kind}"
+    if key not in _model_cache:
+        fname = "binary_detector.joblib" if kind == "binary" else "type_detector.joblib"
+        p = TRAINED_MODELS_DIR / "detection_ton_iot" / fname
+        if not p.exists():
+            raise HTTPException(status_code=503, detail="ToN-IoT detector not trained")
         _model_cache[key] = joblib.load(p)
     return _model_cache[key]
 
@@ -453,20 +470,27 @@ def detection_samples(
 @router.post("/detect")
 def detect_flow(req: FlowPredictRequest) -> dict[str, Any]:
     if req.dataset == "ton_iot":
-        p = TRAINED_MODELS_DIR / "detection_ton_iot" / "binary_detector.joblib"
-        if not p.exists():
-            raise HTTPException(status_code=503, detail="ToN-IoT detector not trained")
         if req.features is None:
             raise HTTPException(status_code=400, detail="Provide `features` dict for ToN-IoT inference")
-        bundle = joblib.load(p)
+        bundle = _get_ton_iot_detector("binary")
+        threshold = float(bundle.get("decision_threshold", 0.5))
         row_df = pd.DataFrame([{c: req.features.get(c, np.nan) for c in bundle["feature_columns"]}])
         X = bundle["preprocessor"].transform(row_df)
         prob = float(bundle["model"].predict_proba(X)[0, 1])
         return {
+            "schema_version": REGISTRY_SCHEMA_VERSION,
             "dataset": "ToN-IoT (Static Detection Only)",
+            "kind": "current_flow_detection",
+            "evaluation_context": EXPERIMENTAL_CONTEXT,
             "model": bundle["model_name"],
             "attack_probability": round(prob, 4),
-            "predicted_label": "ATTACK" if prob >= 0.5 else "BENIGN",
+            "predicted_label": "ATTACK" if prob >= threshold else "BENIGN",
+            "decision_threshold": round(threshold, 4),
+            "confidence_summary": summarize_prediction_confidence(
+                attack_probability=prob,
+                threshold=threshold,
+                evaluation_context=EXPERIMENTAL_CONTEXT,
+            ),
             "warning": "Static detection only; ToN-IoT lacks timestamps for forecasting.",
         }
 
@@ -499,8 +523,10 @@ def detect_flow(req: FlowPredictRequest) -> dict[str, Any]:
     stg_names = stg_bundle["class_names"]
     pred_stage = stg_names[int(np.argmax(stg_probs))]
 
+    threshold = float(bin_bundle.get("decision_threshold", 0.5))
+    stage_prob_map = {stg_names[i]: round(float(stg_probs[i]), 4) for i in range(len(stg_names))}
     mitre = _mitre_mapper.map_stage_with_evidence(
-        stage=pred_stage if atk_prob >= 0.5 else "Benign",
+        stage=pred_stage if atk_prob >= threshold else "Benign",
         probability=atk_prob,
         indicators={
             "syn_rate": float(feat_dict.get("SYN Flag Count", 0.0)),
@@ -508,17 +534,26 @@ def detect_flow(req: FlowPredictRequest) -> dict[str, Any]:
         },
     )
     return {
+        "schema_version": REGISTRY_SCHEMA_VERSION,
         "dataset": "CIC-IDS2017",
         "kind": "current_flow_detection",
+        "evaluation_context": EXPERIMENTAL_CONTEXT,
         "model_binary": bin_bundle["model_name"],
         "model_stage": stg_bundle["model_name"],
+        "decision_threshold": round(threshold, 4),
         "timestamp": ts,
         "true_label": true_label,
         "true_stage": true_stage,
         "attack_probability": round(atk_prob, 4),
-        "predicted_label": "ATTACK" if atk_prob >= 0.5 else "BENIGN",
+        "predicted_label": "ATTACK" if atk_prob >= threshold else "BENIGN",
         "predicted_stage": pred_stage,
-        "stage_probabilities": {stg_names[i]: round(float(stg_probs[i]), 4) for i in range(len(stg_names))},
+        "stage_probabilities": stage_prob_map,
+        "confidence_summary": summarize_prediction_confidence(
+            attack_probability=atk_prob,
+            threshold=threshold,
+            stage_probabilities=stage_prob_map,
+            evaluation_context=EXPERIMENTAL_CONTEXT,
+        ),
         "mitre_mapping": mitre,
     }
 
@@ -526,11 +561,17 @@ def detect_flow(req: FlowPredictRequest) -> dict[str, Any]:
 @router.get("/forecast")
 def forecast(
     window_index: Optional[int] = Query(default=None, ge=0),
-    arch: Optional[str] = Query(default=None, pattern="^(gru|lstm|transformer)$"),
+    arch: Optional[str] = Query(default=None, pattern="^(gru|gru_v2|lstm|transformer)$"),
     protocol: str = Query(default="cross_day", pattern="^(cross_day|within_block)$"),
+    compute_saliency: bool = Query(default=True),
 ) -> dict[str, Any]:
     try:
-        res = _forecast_engine.forecast_at_window(window_index=window_index, arch=arch, protocol=protocol)
+        res = _forecast_engine.forecast_at_window(
+            window_index=window_index,
+            arch=arch,
+            protocol=protocol,
+            compute_saliency=compute_saliency,
+        )
     except FileNotFoundError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
@@ -590,6 +631,11 @@ def forecast_demo_events() -> dict[str, Any]:
 @router.get("/models/metrics")
 def model_metrics() -> dict[str, Any]:
     return {
+        "evaluation_context": EXPERIMENTAL_CONTEXT,
+        "disclaimer": (
+            "All metrics reported here are experimental offline benchmark results on "
+            "CIC-IDS2017 / ToN-IoT splits, not live real-world SOC performance."
+        ),
         "detection_baselines": _read_json(EXPERIMENTS_DIR / "phase3_detection_baselines.json")
         if (EXPERIMENTS_DIR / "phase3_detection_baselines.json").exists()
         else None,
@@ -604,6 +650,12 @@ def model_metrics() -> dict[str, Any]:
         else None,
         "stage_order": STAGE_ORDER,
     }
+
+
+@router.get("/models/registry")
+def model_registry() -> dict[str, Any]:
+    """Return versioned model metadata, checksums, schema hashes, and disclaimers."""
+    return inspect_existing_models()
 
 
 @router.post("/models/train")
@@ -649,12 +701,12 @@ def explain_flow(req: FlowPredictRequest) -> dict[str, Any]:
             c: (float(row[c]) if pd.notna(row[c]) else float("nan"))
             for c in bin_bundle["feature_columns"]
         }
-        exp = explain_single_flow_vector(feat_dict)
+        exp = explain_single_flow_vector(feat_dict, dataset="cicids2017")
         exp["true_label"] = str(row["Label"])
         exp["timestamp"] = str(row["timestamp_iso"])
         return exp
     if req.features is not None:
-        return explain_single_flow_vector(req.features)
+        return explain_single_flow_vector(req.features, dataset=req.dataset)
     raise HTTPException(status_code=400, detail="Provide `sample_index` or `features`")
 
 

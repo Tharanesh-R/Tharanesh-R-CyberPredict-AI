@@ -18,8 +18,9 @@ class FlowPredictRequest(BaseModel):
 
 class ForecastRequest(BaseModel):
     window_index: Optional[int] = Field(default=None, ge=0)
-    arch: Optional[str] = Field(default=None, pattern="^(gru|lstm|transformer)$")
+    arch: Optional[str] = Field(default=None, pattern="^(gru|gru_v2|lstm|transformer)$")
     protocol: str = Field(default="cross_day", pattern="^(cross_day|within_block)$")
+    compute_saliency: bool = Field(default=True)
 
 
 class DatasetInspectRequest(BaseModel):
@@ -44,3 +45,17 @@ class StandardMessage(BaseModel):
     status: str
     message: str
     details: dict[str, Any] = Field(default_factory=dict)
+
+
+class ConfidenceSummary(BaseModel):
+    attack_probability: float = Field(..., ge=0.0, le=1.0)
+    decision_threshold: float = Field(..., ge=0.0, le=1.0)
+    predicted_class: str
+    confidence_score: float = Field(..., ge=0.0, le=1.0)
+    threshold_margin: float = Field(..., ge=0.0, le=1.0)
+    predictive_entropy_bits: float = Field(..., ge=0.0, le=1.0)
+    confidence_band: str
+    is_ood: bool = False
+    calibration_method: str = "uncalibrated"
+    temperature: Optional[float] = None
+    evaluation_context: str = "experimental_offline_benchmark"

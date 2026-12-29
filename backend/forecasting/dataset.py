@@ -68,8 +68,14 @@ class TrafficSequenceDataset(Dataset):
         return self.X[idx], self.y_atk[idx], self.y_rat[idx], self.y_stg[idx]
 
 
-def _add_clock_features(df: pd.DataFrame, feature_cols: list[str]) -> tuple[pd.DataFrame, list[str]]:
+def _add_clock_features(
+    df: pd.DataFrame,
+    feature_cols: list[str],
+    include_clock_features: bool = True,
+) -> tuple[pd.DataFrame, list[str]]:
     df = df.copy()
+    if not include_clock_features:
+        return df, list(feature_cols)
     hr = df["hour_of_day"].to_numpy(dtype=np.float32)
     mn = df["minute_of_hour"].to_numpy(dtype=np.float32)
     df["sin_time"] = np.sin(2 * np.pi * (hr * 60 + mn) / 1440.0).astype(np.float32)
@@ -131,6 +137,8 @@ def _build_sequences_for_block(
                 "current_ratio": round(float(cur_ratio[i]), 6),
                 "current_stage": cur_stages[i],
                 "history_timestamps": seq_ts,
+                "is_padded": start < 0,
+                "pad_steps": int(max(0, -start)),
                 "future_timestamps": timestamps[i + 1 : i + 1 + horizon],
                 "future_stages": [
                     STAGE_ORDER[int(s)] if 0 <= int(s) < len(STAGE_ORDER) else "Benign"
@@ -141,33 +149,62 @@ def _build_sequences_for_block(
     return xs, ys_atk, ys_rat, ys_stg, metas
 
 
+def assert_no_temporal_leakage(split: SequenceSplit) -> None:
+    """Verify strict target-window separation across train/val/test metadata."""
+    tr_targets = {
+        ts for m in split.meta_train for ts in m.get("future_timestamps", [])
+    }
+    va_targets = {
+        ts for m in split.meta_val for ts in m.get("future_timestamps", [])
+    }
+    te_targets = {
+        ts for m in split.meta_test for ts in m.get("future_timestamps", [])
+    }
+    if tr_targets & va_targets:
+        raise AssertionError(f"Train/Val target timestamp overlap detected: {len(tr_targets & va_targets)}")
+    if tr_targets & te_targets:
+        raise AssertionError(f"Train/Test target timestamp overlap detected: {len(tr_targets & te_targets)}")
+    if va_targets & te_targets:
+        raise AssertionError(f"Val/Test target timestamp overlap detected: {len(va_targets & te_targets)}")
+
+
 def build_sequence_split(
     win_df: pd.DataFrame,
     base_feature_cols: list[str],
     protocol: str = "cross_day",
     history_len: int = HISTORY_LENGTH,
     horizon: int = FORECAST_HORIZON,
+    include_clock_features: bool = True,
 ) -> SequenceSplit:
     """Create strictly leak-free train/val/test sequence splits.
 
     Args:
         protocol: 'cross_day' (Train Mon-Wed, Val Thu, Test Fri)
                   or 'within_block' (60/20/20 purged chronological inside each day block).
+        include_clock_features: If False, omit sin_time/cos_time for clock-ablation tests.
     """
     df = win_df.sort_values(["time_block_id", "timestamp"]).reset_index(drop=True)
-    df, feat_cols = _add_clock_features(df, base_feature_cols)
+    df, feat_cols = _add_clock_features(
+        df, base_feature_cols, include_clock_features=include_clock_features
+    )
 
-    # Identify training rows FIRST so scaler fits ONLY on train rows
+    # Identify training rows FIRST so scaler fits ONLY on the exact training rows
+    # (aligns within_block fit_mask with has_full_horizon sequence slicing).
     if protocol == "cross_day":
         fit_mask = (df["day_index"] <= 2).to_numpy()
     elif protocol == "within_block":
         fit_mask = np.zeros(len(df), dtype=bool)
         for _, grp in df.groupby("time_block_id"):
-            idxs = grp.index.to_numpy()
-            tr_end = int(len(idxs) * 0.60)
-            fit_mask[idxs[:tr_end]] = True
+            full_idxs = grp.index[grp["has_full_horizon"] == 1].to_numpy()
+            if len(full_idxs) < 25:
+                continue
+            tr_end = int(len(full_idxs) * 0.60)
+            fit_mask[full_idxs[:tr_end]] = True
     else:
         raise ValueError(f"Unknown protocol: {protocol!r}")
+
+    if not fit_mask.any():
+        raise ValueError(f"No training rows found for protocol={protocol!r}")
 
     prep = make_numeric_pipeline()
     raw_X = df[feat_cols].to_numpy(dtype=np.float32)
@@ -222,7 +259,7 @@ def build_sequence_split(
     X_va, ya_va, yr_va, ys_va, m_va = _stack(va_data)
     X_te, ya_te, yr_te, ys_te, m_te = _stack(te_data)
 
-    return SequenceSplit(
+    split = SequenceSplit(
         X_train=X_tr, y_atk_train=ya_tr, y_rat_train=yr_tr, y_stg_train=ys_tr, meta_train=m_tr,
         X_val=X_va, y_atk_val=ya_va, y_rat_val=yr_va, y_stg_val=ys_va, meta_val=m_va,
         X_test=X_te, y_atk_test=ya_te, y_rat_test=yr_te, y_stg_test=ys_te, meta_test=m_te,
@@ -231,3 +268,5 @@ def build_sequence_split(
         history_len=history_len,
         horizon=horizon,
     )
+    assert_no_temporal_leakage(split)
+    return split
