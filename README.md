@@ -94,7 +94,7 @@ npm install && npm run dev
 ### 4. Dashboard Navigation (Clean Light Theme — 6 Pages)
 
 - **Overview:** Monitoring status, interface & target IP, total packets, active flows, rule-based alerts, AI attack predictions, live network activity chart, and recent alerts.
-- **Live Monitoring:** Start / Stop / Reset controls, interface selector, target IP display, Wi-Fi visibility notice, live packet & bandwidth charts, rule-based alerts, and captured flow table (AI Unavailable flows are never counted as Normal).
+- **Live Monitoring:** Start / Stop / Reset controls, ]interface selector, target IP display, Wi-Fi visibility notice, live packet & bandwidth charts, rule-based alerts, and captured flow table (AI Unavailable flows are never counted as Normal).
 - **Traffic Analysis:** Live flow table with extracted CICFlowMeter-compatible feature inspection (`72` live + `6` zero-constant bulk features = `78`) plus historical CIC-IDS2017 window charts.
 - **Attack Detection:** Strictly separated **Rule-Based Alerts** (with evidence & MITRE ATT&CK context) and **AI Flow Predictions** (CIC-IDS2017), plus Dataset Classifier, MITRE ATT&CK KB, Model Benchmarks, SHAP Explainability, and the honest **Unknown Activity Detection (Isolation Forest — `NOT_IMPLEMENTED`)** roadmap status.
 - **Forecasting:** PyTorch **GRU World Model** (`15-min` historical context → `t+1..t+5m` probabilistic risk forecast), live readiness indicator, and Attack Progression Timeline.

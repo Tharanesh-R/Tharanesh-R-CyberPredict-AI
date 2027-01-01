@@ -421,8 +421,17 @@ export const LiveMonitorPage: React.FC = () => {
             <div className="card-sub">
               Window: {rules?.config?.port_scan_window_s ?? 30}s · Port Scan ≥
               {rules?.config?.port_scan_min_ports ?? 5} ports · Repeated TCP ≥
-              {rules?.config?.repeated_attempt_threshold ?? 10} · Refused RST ≥
-              {rules?.config?.failed_conn_rst_threshold ?? 5} · Active: {rules?.active_alert_count || 0} ·
+              {rules?.config?.repeated_attempt_threshold ?? 10} (web/DNS ≥
+              {rules?.config?.common_port_repeated_threshold ?? 25}; DNS/53 ≥
+              {rules?.config?.configured_dns_tcp_threshold ?? 80}) · High Freq ≥
+              {rules?.config?.high_freq_single_dst_threshold ?? 25} single-dst or ≥
+              {rules?.config?.high_freq_conn_threshold ?? 25} across ≥
+              {rules?.config?.high_freq_min_distinct_ports ?? 5} ports · Refused RST ≥
+              {rules?.config?.failed_conn_rst_threshold ?? 5}
+              {(rules?.configured_dns_servers || []).length > 0 && (
+                <> · System DNS: <span className="mono">{rules?.configured_dns_servers?.join(', ')}</span></>
+              )}
+              {' '}· Active: {rules?.active_alert_count || 0} ·
               Resolved: {rules?.resolved_alert_count || 0} · Total: {rules?.cumulative_alert_count || 0}
             </div>
           </div>

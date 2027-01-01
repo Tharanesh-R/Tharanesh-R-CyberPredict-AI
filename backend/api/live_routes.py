@@ -5,7 +5,7 @@ import asyncio
 import logging
 from typing import Any, Optional
 
-from fastapi import APIRouter, HTTPException, WebSocket, WebSocketDisconnect
+from fastapi import APIRouter, HTTPException, Query, WebSocket, WebSocketDisconnect
 from pydantic import BaseModel, Field
 
 from backend.live.interfaces import check_capture_backend, discover_interfaces
@@ -36,18 +36,19 @@ class RuleConfigInput(BaseModel):
     syn_anomaly_min_attempts: int = Field(default=10, ge=3, le=500)
     syn_anomaly_unanswered_ratio: float = Field(default=0.75, ge=0.3, le=1.0)
     abnormal_bytes_per_sec_threshold: int = Field(default=10_000_000, ge=100_000, le=5_000_000_000)
+    icmp_burst_threshold: int = Field(default=40, ge=5, le=2000)
     alert_cooldown_s: float = Field(default=30.0, ge=1.0, le=300.0)
 
 
 class StartLiveRequest(BaseModel):
-    interface: Optional[str] = Field(default=None, max_length=64)
+    interface: Optional[str] = Field(default=None, max_length=64, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$")
     rolling_window_s: int = Field(default=60, ge=10, le=600)
     target_ip: Optional[str] = Field(default=None, max_length=64)
     rules: Optional[RuleConfigInput] = None
 
 
 class LabConfigInput(BaseModel):
-    preferred_interface: Optional[str] = Field(default=None, max_length=64)
+    preferred_interface: Optional[str] = Field(default=None, max_length=64, pattern=r"^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$")
     rolling_window_s: Optional[int] = Field(default=None, ge=10, le=600)
     target_ip: Optional[str] = Field(default=None, max_length=64)
     authorized_lab_ips: Optional[list[str]] = Field(default=None, max_length=32)
@@ -66,10 +67,41 @@ def get_live_status() -> dict[str, Any]:
     return monitor.snapshot()
 
 
+@live_router.get("/health")
+def get_live_health() -> dict[str, Any]:
+    snap = monitor.snapshot()
+    cap = check_capture_backend()
+    return {
+        "status": "ok" if cap["available"] and cap.get("permission_ok") is not False else "degraded",
+        "running": snap["running"],
+        "interface": snap["interface"],
+        "uptime_seconds": snap["uptime_seconds"],
+        "last_error": snap["last_error"],
+        "capture_backend": cap,
+        "capture_health": snap.get("capture_health", {}),
+        "active_flows": snap["observed"]["active_flows"],
+        "active_alerts": snap["rule_detection"]["active_alert_count"],
+        "anomaly_detection": snap["anomaly_detection"],
+    }
+
+
 @live_router.get("/alerts")
-def get_live_alerts() -> dict[str, Any]:
+def get_live_alerts(
+    active_only: bool = Query(default=False),
+    severity: Optional[str] = Query(default=None, pattern="^(LOW|MEDIUM|HIGH|CRITICAL)$"),
+    category: Optional[str] = Query(default=None, max_length=64),
+    limit: int = Query(default=100, ge=1, le=200),
+) -> dict[str, Any]:
     snap = monitor.snapshot()
     rd = snap["rule_detection"]
+    alerts = rd["alerts"]
+    if active_only:
+        alerts = [a for a in alerts if a.get("active")]
+    if severity:
+        alerts = [a for a in alerts if str(a.get("severity", "")).upper() == severity]
+    if category:
+        alerts = [a for a in alerts if a.get("detection_category") == category]
+    alerts = alerts[:limit]
     return {
         "method": "RULE_BASED",
         "rolling_window_s": snap["rolling_window_s"],
@@ -81,7 +113,7 @@ def get_live_alerts() -> dict[str, Any]:
         "rolling_category_counts": rd["rolling_category_counts"],
         "category_counts": rd["category_counts"],
         "diagnostics": rd["diagnostics"],
-        "alerts": rd["alerts"],
+        "alerts": alerts,
     }
 
 
@@ -153,7 +185,7 @@ def reset_live_monitor() -> dict[str, Any]:
 
 
 @live_router.get("/logs")
-def get_live_logs(limit: int = 100) -> dict[str, Any]:
+def get_live_logs(limit: int = Query(default=100, ge=1, le=250)) -> dict[str, Any]:
     return {"logs": monitor.get_logs(limit=limit)}
 
 

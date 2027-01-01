@@ -7,6 +7,7 @@ UNCLASSIFIED so they are never silently counted as Normal.
 """
 from __future__ import annotations
 
+import collections
 import math
 from dataclasses import dataclass, field
 from typing import Any
@@ -83,6 +84,7 @@ class FlowState:
     last_stage: str | None = None
     last_ood: bool = False
     last_ood_score: float = 0.0
+    last_confidence_summary: dict[str, Any] | None = None
     last_rule_suspicious: bool = False
     last_rule_categories: list[str] = field(default_factory=list)
     last_rule_reason: str | None = None
@@ -361,12 +363,19 @@ class FlowState:
 
 
 class FlowTracker:
-    """Bounded table of active bidirectional network flows."""
+    """Bounded bidirectional flow table with O(1) LRU eviction and flow_id lookup."""
 
     def __init__(self, max_flows: int = MAX_ACTIVE_FLOWS) -> None:
         self.max_flows = max_flows
-        self.flows: dict[tuple[str, int, str, int, int], FlowState] = {}
+        self.flows: collections.OrderedDict[tuple[str, int, str, int, int], FlowState] = (
+            collections.OrderedDict()
+        )
+        self._by_flow_id: dict[str, FlowState] = {}
         self.evicted_count: int = 0
+
+    def get_by_flow_id(self, flow_id: str) -> FlowState | None:
+        """Return active FlowState by canonical flow_id in O(1)."""
+        return self._by_flow_id.get(flow_id)
 
     def ingest_packet(
         self,
@@ -386,9 +395,11 @@ class FlowTracker:
 
         if fwd_key in self.flows:
             fs = self.flows[fwd_key]
+            self.flows.move_to_end(fwd_key)
             is_fwd = True
         elif rev_key in self.flows:
             fs = self.flows[rev_key]
+            self.flows.move_to_end(rev_key)
             is_fwd = False
         else:
             if len(self.flows) >= self.max_flows:
@@ -403,6 +414,7 @@ class FlowTracker:
                 last_ts=ts,
             )
             self.flows[fwd_key] = fs
+            self._by_flow_id[fs.flow_id] = fs
             is_fwd = True
 
         fs.update(
@@ -421,15 +433,20 @@ class FlowTracker:
             for k, fs in self.flows.items()
             if (now - fs.last_ts) >= idle_timeout_s or (fs.saw_fin_or_rst and (now - fs.last_ts) >= 2.0)
         ]
-        out = [self.flows.pop(k) for k in expired_keys]
+        out: list[FlowState] = []
+        for k in expired_keys:
+            fs = self.flows.pop(k)
+            self._by_flow_id.pop(fs.flow_id, None)
+            out.append(fs)
         return out
 
     def _evict_oldest(self) -> None:
         if not self.flows:
             return
-        oldest_key = min(self.flows.keys(), key=lambda k: self.flows[k].last_ts)
-        self.flows.pop(oldest_key, None)
+        _, oldest_fs = self.flows.popitem(last=False)
+        self._by_flow_id.pop(oldest_fs.flow_id, None)
         self.evicted_count += 1
 
     def clear(self) -> None:
         self.flows.clear()
+        self._by_flow_id.clear()

@@ -30,7 +30,9 @@ from backend.live.interfaces import (
     check_capture_backend,
     discover_interfaces,
     discover_system_dns_servers,
+    get_interface_info,
     get_interface_ips,
+    validate_interface_name,
 )
 from backend.live.rules import RuleConfig, SuspiciousActivityRuleEngine
 
@@ -163,10 +165,22 @@ class LiveTrafficMonitor:
         self._lock = threading.RLock()
         self._stop_evt = threading.Event()
         self._capture_thread: threading.Thread | None = None
+        self._stderr_thread: threading.Thread | None = None
         self._tick_thread: threading.Thread | None = None
         self._proc: subprocess.Popen[str] | None = None
+        self._stderr_tail: collections.deque[str] = collections.deque(maxlen=20)
+        self.malformed_lines_skipped: int = 0
+        self.capture_exit_code: int | None = None
+        self.inference_errors: int = 0
         self._detector: LiveFlowDetector | None = None
         self._anomaly_detector = IsolationForestAnomalyStub()
+        # Optional platform services wired by backend/api/platform_routes.py
+        self._store: Any = None
+        self._unknown_detector: Any = None
+        self._correlator: Any = None
+        self._drift_monitor: Any = None
+        self._data_collector: Any = None
+        self._last_drift_eval_ts: float = 0.0
         self._tracker = FlowTracker()
         self._rules = SuspiciousActivityRuleEngine(config=rule_config)
 
@@ -265,12 +279,13 @@ class LiveTrafficMonitor:
     ) -> dict[str, Any]:
         with self._lock:
             if preferred_interface is not None:
+                cleaned_iface = validate_interface_name(preferred_interface)
                 valid_names = {i["name"] for i in discover_interfaces()}
-                if preferred_interface not in valid_names:
+                if cleaned_iface not in valid_names:
                     raise ValueError(
-                        f"Interface {preferred_interface!r} not found. Available: {sorted(valid_names)}"
+                        f"Interface {cleaned_iface!r} not found. Available: {sorted(valid_names)}"
                     )
-                self.preferred_interface = preferred_interface
+                self.preferred_interface = cleaned_iface
             if rolling_window_s is not None:
                 self.rolling_window_s = max(10, min(int(rolling_window_s), 600))
             if authorized_lab_ips is not None:
@@ -304,7 +319,26 @@ class LiveTrafficMonitor:
             )
             return rule_config.to_dict()
 
+    def attach_platform_services(
+        self,
+        *,
+        store: Any = None,
+        unknown_detector: Any = None,
+        correlator: Any = None,
+        drift_monitor: Any = None,
+        data_collector: Any = None,
+    ) -> None:
+        """Attach persistent storage, Layer-3 unknown detector, correlator, drift & collector."""
+        with self._lock:
+            self._store = store
+            self._unknown_detector = unknown_detector
+            self._correlator = correlator
+            self._drift_monitor = drift_monitor
+            self._data_collector = data_collector
+
     def anomaly_status(self) -> dict[str, Any]:
+        if self._unknown_detector is not None and getattr(self._unknown_detector, "is_ready", False):
+            return self._unknown_detector.status()
         return self._anomaly_detector.status()
 
     def _ensure_detector(self) -> LiveFlowDetector:
@@ -492,6 +526,8 @@ class LiveTrafficMonitor:
             "stage_confidence": ai_stage_conf,
             "ood_flag": ood_flag,
             "ood_score": ood_score,
+            "decision_threshold": fs.last_confidence_summary.get("decision_threshold") if fs.last_confidence_summary else None,
+            "confidence_summary": fs.last_confidence_summary,
             "rule_suspicious": fs.last_rule_suspicious,
             "rule_categories": list(fs.last_rule_categories),
             "rule_reason": fs.last_rule_reason,
@@ -513,15 +549,21 @@ class LiveTrafficMonitor:
             self.capture_info = cap
             if not cap["available"]:
                 self.last_error = "tshark is not installed or not found on PATH."
+                self._log_event("ERROR", "capture", self.last_error)
+                raise RuntimeError(self.last_error)
+            if cap.get("permission_ok") is False:
+                rem = cap.get("remediation") or ""
+                self.last_error = f"{cap.get('permission_detail', 'Missing packet capture permissions.')} {rem}".strip()
+                self._log_event("ERROR", "capture", self.last_error)
                 raise RuntimeError(self.last_error)
 
             available = discover_interfaces()
             valid_names = {i["name"] for i in available}
-            req_iface = interface or self.preferred_interface
+            req_iface = validate_interface_name(interface) if interface else self.preferred_interface
             if req_iface and req_iface in valid_names:
                 chosen = req_iface
             elif interface:
-                raise ValueError(f"Interface {interface!r} not found. Available: {sorted(valid_names)}")
+                raise ValueError(f"Interface {req_iface!r} not found. Available: {sorted(valid_names)}")
             else:
                 if "wlan0" in valid_names and any(i["name"] == "wlan0" and i["is_up"] for i in available):
                     chosen = "wlan0"
@@ -530,6 +572,16 @@ class LiveTrafficMonitor:
                     chosen = up_non_lo[0] if up_non_lo else (available[0]["name"] if available else "")
                 if not chosen:
                     raise RuntimeError("No network interfaces detected.")
+
+            chosen_meta = get_interface_info(chosen) or next((i for i in available if i["name"] == chosen), None)
+            if chosen_meta is not None and not chosen_meta.get("is_up", False):
+                msg = (
+                    f"Interface {chosen!r} is currently {chosen_meta.get('state', 'DOWN')}. "
+                    "Bring it UP or select an active interface (e.g. wlan0 or lo)."
+                )
+                self.last_error = msg
+                self._log_event("WARNING", "capture", msg)
+                raise ValueError(msg)
 
             # Validate model & preprocessor load cleanly BEFORE starting capture
             self._ensure_detector()
@@ -540,11 +592,14 @@ class LiveTrafficMonitor:
             if target_ip:
                 self.target_ip = validate_lab_ip(target_ip)
             else:
-                chosen_meta = next((i for i in available if i["name"] == chosen), None)
                 ipv4s = chosen_meta.get("ipv4", []) if chosen_meta else []
                 self.target_ip = ipv4s[0] if ipv4s else None
             self.rolling_window_s = max(10, min(int(rolling_window_s), 600))
             self.last_error = None
+            self.malformed_lines_skipped = 0
+            self.capture_exit_code = None
+            self.inference_errors = 0
+            self._stderr_tail.clear()
             self.started_at = time.time()
 
             # Reset session state cleanly
@@ -660,6 +715,10 @@ class LiveTrafficMonitor:
             self._recent_flows.clear()
             self._timeseries.clear()
             self._last_logged_alert_seq = 0
+            self.malformed_lines_skipped = 0
+            self.inference_errors = 0
+            self.capture_exit_code = None
+            self._stderr_tail.clear()
             self.last_error = None
             if self.running:
                 self.started_at = time.time()
@@ -715,9 +774,7 @@ class LiveTrafficMonitor:
         return self.snapshot()
 
     def _apply_rule_flags_locked(self, flagged_ids: list[str], ts: float) -> None:
-        """Sync rule-flagged canonical flow IDs onto FlowState, ledger, and recent table."""
-        # Build quick lookup from active flows
-        active_by_id = {fs.flow_id: fs for fs in self._tracker.flows.values()}
+        """Sync rule-flagged canonical flow IDs onto FlowState, ledger, and recent table in O(1) lookup."""
         for fid in flagged_ids:
             flag_info = self._rules.get_flow_flag(fid)
             if flag_info is None:
@@ -730,7 +787,7 @@ class LiveTrafficMonitor:
                 rule_suspicious=True,
                 rule_categories=cats,
             )
-            fs = active_by_id.get(fid)
+            fs = self._tracker.get_by_flow_id(fid)
             if fs is not None:
                 fs.last_rule_suspicious = True
                 fs.last_rule_categories = cats
@@ -852,11 +909,36 @@ class LiveTrafficMonitor:
                     fs.last_rule_categories = list(finfo["categories"])
                     fs.last_rule_reason = str(finfo["reason"])
 
+    def _drain_stderr(self, pipe: Any) -> None:
+        """Drain tshark stderr continuously to prevent pipe deadlocks and capture diagnostics."""
+        try:
+            for raw_line in pipe:
+                line = raw_line.strip()
+                if not line:
+                    continue
+                with self._lock:
+                    self._stderr_tail.append(line[:280])
+                low = line.lower()
+                if any(tok in low for tok in ("permission", "no such device", "network is down", "error", "failed")):
+                    logger.warning("tshark stderr iface=%s msg=%s", self.interface, line[:240])
+        except Exception:
+            pass
+
     def _capture_loop(self) -> None:
         iface = self.interface or ""
+        try:
+            iface = validate_interface_name(iface)
+        except ValueError as exc:
+            with self._lock:
+                self.last_error = str(exc)
+                self.running = False
+                self._log_event("ERROR", "capture", str(exc))
+            return
+
         cmd = [
             "tshark",
             "-i", iface,
+            "-B", "2",
             "-l",
             "-n",
             "-Q",
@@ -880,7 +962,17 @@ class LiveTrafficMonitor:
             with self._lock:
                 self.last_error = f"Failed to launch tshark on {iface}: {exc}"
                 self.running = False
+                self._log_event("ERROR", "capture", self.last_error)
             return
+
+        if proc.stderr is not None:
+            self._stderr_thread = threading.Thread(
+                target=self._drain_stderr,
+                args=(proc.stderr,),
+                name="live-capture-stderr",
+                daemon=True,
+            )
+            self._stderr_thread.start()
 
         assert proc.stdout is not None
         try:
@@ -889,24 +981,38 @@ class LiveTrafficMonitor:
                     break
                 parsed = _parse_tshark_line(line)
                 if parsed is None:
+                    with self._lock:
+                        self.malformed_lines_skipped += 1
                     continue
                 self._ingest_parsed_packet(*parsed)
         except Exception as exc:
             if not self._stop_evt.is_set():
                 with self._lock:
                     self.last_error = f"Capture stream error: {exc}"
+                    self._log_event("ERROR", "capture", self.last_error)
         finally:
             rc = proc.poll()
+            with self._lock:
+                self.capture_exit_code = rc
+            if self._stderr_thread and self._stderr_thread.is_alive():
+                self._stderr_thread.join(timeout=1)
             if not self._stop_evt.is_set() and rc not in (0, None):
-                stderr_msg = ""
-                try:
-                    if proc.stderr:
-                        stderr_msg = proc.stderr.read().strip()[:300]
-                except Exception:
-                    pass
                 with self._lock:
-                    self.last_error = stderr_msg or f"tshark exited unexpectedly (code {rc}) on {iface}"
+                    tail = " | ".join(list(self._stderr_tail)[-3:])
+                    low = tail.lower()
+                    if "permission" in low or "don't have permission" in low:
+                        rem = self.capture_info.get("remediation") or "Check wireshark group and dumpcap caps."
+                        msg = f"Capture permission denied on {iface}: {tail}. {rem}"
+                    elif "no such device" in low:
+                        msg = f"Interface {iface!r} disappeared or is unavailable: {tail}"
+                    elif "network is down" in low:
+                        msg = f"Interface {iface!r} link went down: {tail}"
+                    else:
+                        msg = tail or f"tshark exited unexpectedly (code {rc}) on {iface}"
+                    self.last_error = msg[:400]
                     self.running = False
+                    self._log_event("ERROR", "capture", self.last_error)
+                logger.error("Capture loop exited unexpectedly iface=%s code=%s err=%s", iface, rc, self.last_error)
 
     def _classify_flows_batch(self, candidates: list[FlowState], expired: list[FlowState], now: float) -> None:
         detector = self._ensure_detector()
@@ -964,18 +1070,36 @@ class LiveTrafficMonitor:
         except Exception as exc:
             logger.exception("Live flow inference failed: %s", exc)
             with self._lock:
+                self.inference_errors += 1
                 self.last_error = f"Inference error: {exc}"
+                self._log_event("ERROR", "detector", self.last_error)
             return
 
+        # Layer 3: Unknown Attack Detection (IsolationForest + z-distance)
+        unk_preds: list[dict[str, Any]] = []
+        if self._unknown_detector is not None and getattr(self._unknown_detector, "is_ready", False):
+            try:
+                protos = [PROTO_NAME.get(fs.proto, f"PROTO_{fs.proto}") for fs in to_score]
+                dports = [fs.dst_port for fs in to_score]
+                unk_preds = self._unknown_detector.score_batch(feats, protocols=protos, dst_ports=dports)
+            except Exception as exc:
+                logger.warning("Unknown detector scoring skipped: %s", exc)
+                unk_preds = []
+
+        events_to_persist: list[tuple[dict[str, Any], dict[str, Any] | None, dict[str, float]]] = []
         with self._lock:
-            for fs, pred in zip(to_score, preds):
+            for idx, (fs, pred) in enumerate(zip(to_score, preds)):
                 fs.last_classification = pred["classification"]
                 fs.last_prob = pred["attack_probability"]
                 fs.last_stage = pred["predicted_stage"]
                 fs.last_ood = pred["ood_flag"]
                 fs.last_ood_score = pred["ood_score"]
+                fs.last_confidence_summary = pred.get("confidence_summary")
                 fs.last_classified_ts = now
                 fs.last_classified_pkts = fs.total_pkts
+
+                unk = unk_preds[idx] if idx < len(unk_preds) else None
+                is_unk = bool(unk and unk.get("is_anomaly"))
 
                 finfo = self._rules.get_flow_flag(fs.flow_id)
                 if finfo is not None:
@@ -1004,7 +1128,107 @@ class LiveTrafficMonitor:
                     ood_score=pred["ood_score"],
                     ai_note=None,
                 )
+                # Explicit 5-state classification taxonomy
+                if pred["classification"] == "ATTACK":
+                    cls_state = "KNOWN_ATTACK"
+                elif is_unk or fs.last_rule_suspicious:
+                    cls_state = "UNKNOWN_SUSPICIOUS"
+                else:
+                    cls_state = "NORMAL"
+                row["classification_state"] = cls_state
+                if unk is not None:
+                    row["anomaly_score"] = unk.get("anomaly_score")
+                    row["unknown_cluster_id"] = unk.get("cluster_id")
                 self._upsert_recent_flow(fs.flow_id, row)
+
+                if self._drift_monitor is not None:
+                    try:
+                        self._drift_monitor.observe_flow(
+                            attack_prob=pred["attack_probability"],
+                            confidence=pred["confidence"],
+                            protocol=PROTO_NAME.get(fs.proto, "OTHER"),
+                        )
+                    except Exception:
+                        pass
+
+                events_to_persist.append((row, unk, feats[idx]))
+
+        # Non-blocking best-effort persistence, correlation & UNLABELLED collection outside lock
+        for row, unk, fdict in events_to_persist:
+            try:
+                if self._store is not None:
+                    self._store.record_flow(
+                        {
+                            "flow_id": row["flow_id"],
+                            "timestamp": row["timestamp"],
+                            "epoch_ts": now,
+                            "src_ip": row["src_ip"],
+                            "dst_ip": row["dst_ip"],
+                            "src_port": row["src_port"],
+                            "dst_port": row["dst_port"],
+                            "protocol": row["protocol"],
+                            "packets": row["packets"],
+                            "bytes": row["bytes"],
+                            "duration_ms": (row.get("supported_features") or {}).get("flow_duration_ms", 0.0),
+                            "classification_state": row["classification_state"],
+                            "model_version": detector.schema_hash,
+                            "features": row.get("supported_features") or {},
+                        }
+                    )
+                cls_state = row["classification_state"]
+                if cls_state in ("KNOWN_ATTACK", "UNKNOWN_SUSPICIOUS") and self._store is not None:
+                    ev_id = f"AI-{row['flow_id']}-{int(now)}"
+                    ev_payload = {
+                        "event_id": ev_id,
+                        "timestamp": row["timestamp"],
+                        "epoch_ts": now,
+                        "source_ip": row["src_ip"],
+                        "destination_ip": row["dst_ip"],
+                        "src_port": row["src_port"],
+                        "dst_port": row["dst_port"],
+                        "protocol": row["protocol"],
+                        "category": row["stage"] if cls_state == "KNOWN_ATTACK" else ("UNKNOWN_ANOMALY" if unk and unk.get("is_anomaly") else (row["rule_categories"][0] if row.get("rule_categories") else "SUSPICIOUS")),
+                        "classification_state": cls_state,
+                        "severity": "HIGH" if cls_state == "KNOWN_ATTACK" else "MEDIUM",
+                        "detection_method": "AI_MODEL" if cls_state == "KNOWN_ATTACK" else ("ISOLATION_FOREST" if unk and unk.get("is_anomaly") else "RULE_BASED"),
+                        "confidence": row.get("confidence"),
+                        "anomaly_score": unk.get("anomaly_score") if unk else None,
+                        "model_version": (unk.get("model_version") if (unk and unk.get("is_anomaly")) else detector.schema_hash),
+                        "verification_status": "UNVERIFIED",
+                        "label_provenance": "live_unverified",
+                        "reason": (
+                            f"CIC-IDS2017 model predicted {row['stage']} ({row['confidence']})"
+                            if cls_state == "KNOWN_ATTACK"
+                            else (f"IsolationForest outlier score={unk['anomaly_score']} (thr={unk['threshold']})" if unk and unk.get("is_anomaly") else row.get("rule_reason"))
+                        ),
+                        "explanation": {
+                            "top_features": unk.get("top_features", []) if unk else [],
+                            "cluster_id": unk.get("cluster_id") if unk else None,
+                        },
+                    }
+                    if self._correlator is not None:
+                        corr = self._correlator.correlate(ev_payload)
+                        ev_payload["correlation_group_id"] = corr["correlation_group_id"]
+                        ev_payload["pattern_signature"] = corr["pattern_signature"]
+                    self._store.record_security_event(ev_payload)
+
+                    if self._data_collector is not None:
+                        self._data_collector.collect_sample(
+                            features=fdict,
+                            feature_schema_hash=detector.schema_hash,
+                            dataset_origin="cicids2017_live",
+                            source_model_version=detector.binary_sha256[:12] if detector.binary_sha256 else "legacy",
+                            detection_method=ev_payload["detection_method"],
+                            detection_confidence=ev_payload["confidence"],
+                            anomaly_score=ev_payload["anomaly_score"],
+                            suspected_category=ev_payload["category"],
+                            src_ip=row["src_ip"],
+                            dst_ip=row["dst_ip"],
+                            expected_columns=detector.feature_cols,
+                            epoch_ts=now,
+                        )
+            except Exception as exc:
+                logger.debug("Auxiliary flow persistence skipped: %s", exc)
 
     def _tick_loop(self) -> None:
         while not self._stop_evt.is_set():
@@ -1028,7 +1252,7 @@ class LiveTrafficMonitor:
                 if syn_flagged:
                     self._apply_rule_flags_locked(syn_flagged, now)
                 self._rules.evaluate_volume_tick(now, rx_b + tx_b, pkts)
-                # Log any newly generated rule alerts once into structured ring buffer
+                # Log any newly generated rule alerts once into structured ring buffer + SQLite + correlator
                 if self._rules._alert_seq > self._last_logged_alert_seq:
                     for a in self._rules._alerts:
                         if int(str(a["alert_id"]).split("-")[-1]) > self._last_logged_alert_seq:
@@ -1037,7 +1261,45 @@ class LiveTrafficMonitor:
                                 "rule_engine",
                                 f"{a['alert_id']} {a['detection_category']} ({a['severity']}) {a['source_ip']} -> {a['destination_ip']}",
                             )
+                            if self._store is not None:
+                                try:
+                                    ev = {
+                                        "event_id": f"{a['alert_id']}-{int(a.get('epoch_ts', now))}",
+                                        "timestamp": a["timestamp"],
+                                        "epoch_ts": float(a.get("epoch_ts", now)),
+                                        "source_ip": a["source_ip"],
+                                        "destination_ip": a["destination_ip"],
+                                        "src_port": None,
+                                        "dst_port": a.get("destination_port"),
+                                        "protocol": a.get("protocol", "TCP"),
+                                        "category": a["detection_category"],
+                                        "classification_state": "UNKNOWN_SUSPICIOUS",
+                                        "severity": a["severity"],
+                                        "detection_method": "RULE_BASED",
+                                        "confidence": None,
+                                        "anomaly_score": None,
+                                        "model_version": "rule-engine-v2",
+                                        "verification_status": "UNVERIFIED",
+                                        "label_provenance": "rule_based_unverified",
+                                        "reason": a["detection_reason"],
+                                        "explanation": a.get("evidence") or {},
+                                    }
+                                    if self._correlator is not None:
+                                        corr = self._correlator.correlate(ev)
+                                        ev["correlation_group_id"] = corr["correlation_group_id"]
+                                        ev["pattern_signature"] = corr["pattern_signature"]
+                                    self._store.record_security_event(ev)
+                                except Exception:
+                                    pass
                     self._last_logged_alert_seq = self._rules._alert_seq
+                if self._drift_monitor is not None:
+                    try:
+                        self._drift_monitor.observe_traffic_rate(float(pkts))
+                        if (now - self._last_drift_eval_ts) >= 60.0:
+                            self._last_drift_eval_ts = now
+                            self._drift_monitor.evaluate(persist=True)
+                    except Exception:
+                        pass
                 expired = self._tracker.pop_expired(now)
                 active_candidates = list(self._tracker.flows.values())
                 active_count = len(active_candidates)
@@ -1170,6 +1432,14 @@ class LiveTrafficMonitor:
                 "uptime_seconds": uptime_s,
                 "last_error": self.last_error,
                 "capture_backend": self.capture_info,
+                "capture_health": {
+                    "malformed_lines_skipped": self.malformed_lines_skipped,
+                    "evicted_flows": self._tracker.evicted_count,
+                    "inference_errors": self.inference_errors,
+                    "capture_exit_code": self.capture_exit_code,
+                    "model_loaded": self._detector is not None,
+                    "stderr_tail": list(self._stderr_tail)[-5:],
+                },
                 "lab_config": {
                     "preferred_interface": self.preferred_interface,
                     "active_interface": self.interface,
@@ -1178,7 +1448,7 @@ class LiveTrafficMonitor:
                     "authorized_lab_ips": list(self.authorized_lab_ips),
                 },
                 "wifi_visibility_note": WIFI_VISIBILITY_NOTE,
-                "anomaly_detection": self._anomaly_detector.status(),
+                "anomaly_detection": self.anomaly_status(),
                 "observed": {
                     "download_mbps": live_pt["download_mbps"] if live_pt else 0.0,
                     "upload_mbps": live_pt["upload_mbps"] if live_pt else 0.0,

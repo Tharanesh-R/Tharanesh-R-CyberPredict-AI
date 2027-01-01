@@ -1,11 +1,26 @@
-"""Automatic network interface discovery and capture-tool capability check."""
+"""Automatic network interface discovery, validation, and capture permission checks."""
 from __future__ import annotations
 
+import grp
 import json
+import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
+
+_IFACE_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,63}$")
+
+
+def validate_interface_name(name: str) -> str:
+    """Validate interface name safely to prevent tshark option injection (e.g. `-i -X`)."""
+    cleaned = name.strip()
+    if not _IFACE_NAME_RE.match(cleaned):
+        raise ValueError(
+            f"Invalid interface name {name!r}. Allowed: alphanumeric, '_', '.', ':', '-' (no leading '-')."
+        )
+    return cleaned
 
 
 def _classify_iface_kind(name: str) -> str:
@@ -58,7 +73,6 @@ def discover_interfaces() -> list[dict[str, Any]]:
                 }
             )
     except Exception:
-        # Fallback via /sys/class/net if `ip -j` unavailable
         net_dir = Path("/sys/class/net")
         if net_dir.exists():
             for p in sorted(net_dir.iterdir()):
@@ -69,7 +83,7 @@ def discover_interfaces() -> list[dict[str, Any]]:
                         "name": name,
                         "kind": _classify_iface_kind(name),
                         "state": state,
-                        "is_up": state == "UP",
+                        "is_up": state == "UP" or (name == "lo" and state == "UNKNOWN"),
                         "ipv4": [],
                         "ipv6": [],
                         "mtu": None,
@@ -82,24 +96,115 @@ def discover_interfaces() -> list[dict[str, Any]]:
     return interfaces
 
 
-def get_interface_ips(iface_name: str) -> set[str]:
-    """Return all local IPv4/IPv6 addresses bound to a specific interface."""
+def get_interface_info(iface_name: str) -> dict[str, Any] | None:
+    """Return metadata dictionary for one named interface, or None if absent."""
     for iface in discover_interfaces():
         if iface["name"] == iface_name:
-            return set(iface["ipv4"]) | set(iface["ipv6"])
-    return set()
+            return iface
+    return None
+
+
+def get_interface_ips(iface_name: str) -> set[str]:
+    """Return all local IPv4/IPv6 addresses bound to a specific interface."""
+    iface = get_interface_info(iface_name)
+    if iface is None:
+        return set()
+    return set(iface["ipv4"]) | set(iface["ipv6"])
+
+
+def _check_capture_permissions(dumpcap: str | None) -> dict[str, Any]:
+    """Inspect non-root dumpcap capture capability and wireshark group membership."""
+    is_root = hasattr(os, "geteuid") and os.geteuid() == 0
+    in_wireshark_group = False
+    try:
+        ws_gid = grp.getgrnam("wireshark").gr_gid
+        in_wireshark_group = ws_gid in set(os.getgroups()) or os.getgid() == ws_gid
+    except KeyError:
+        in_wireshark_group = False
+
+    dumpcap_caps: str | None = None
+    has_caps = False
+    dumpcap_exec = bool(dumpcap and os.access(dumpcap, os.X_OK))
+
+    if dumpcap:
+        getcap_bin = shutil.which("getcap") or (
+            "/sbin/getcap" if Path("/sbin/getcap").exists() else None
+        )
+        if getcap_bin:
+            try:
+                out = subprocess.check_output(
+                    [getcap_bin, dumpcap], text=True, timeout=3, stderr=subprocess.DEVNULL
+                ).strip()
+                dumpcap_caps = out or None
+                if out and "cap_net_raw" in out and "cap_net_admin" in out:
+                    has_caps = True
+            except Exception:
+                dumpcap_caps = None
+
+    remediation = (
+        "Run `sudo usermod -aG wireshark $USER && sudo dpkg-reconfigure wireshark-common` "
+        "(choose Yes), then log out and back in so non-root capture works without running Python with sudo."
+    )
+
+    if is_root:
+        return {
+            "is_root": True,
+            "in_wireshark_group": in_wireshark_group,
+            "dumpcap_caps": dumpcap_caps,
+            "permission_ok": True,
+            "permission_detail": "Running as root (not recommended; prefer wireshark group + dumpcap capabilities).",
+            "remediation": None,
+        }
+    if has_caps and dumpcap_exec:
+        return {
+            "is_root": False,
+            "in_wireshark_group": in_wireshark_group,
+            "dumpcap_caps": dumpcap_caps,
+            "permission_ok": True,
+            "permission_detail": "Non-root capture enabled via dumpcap capabilities (cap_net_admin, cap_net_raw).",
+            "remediation": None,
+        }
+    if dumpcap and not dumpcap_exec and not in_wireshark_group:
+        return {
+            "is_root": False,
+            "in_wireshark_group": False,
+            "dumpcap_caps": dumpcap_caps,
+            "permission_ok": False,
+            "permission_detail": "User lacks execute permission on dumpcap and is not in the wireshark group.",
+            "remediation": remediation,
+        }
+    if dumpcap_caps is None and not in_wireshark_group:
+        return {
+            "is_root": False,
+            "in_wireshark_group": False,
+            "dumpcap_caps": None,
+            "permission_ok": False,
+            "permission_detail": "Non-root packet capture capabilities were not detected on dumpcap.",
+            "remediation": remediation,
+        }
+    return {
+        "is_root": False,
+        "in_wireshark_group": in_wireshark_group,
+        "dumpcap_caps": dumpcap_caps,
+        "permission_ok": None,
+        "permission_detail": "Capture tool present; permission could not be statically confirmed.",
+        "remediation": remediation if not in_wireshark_group else None,
+    }
 
 
 def check_capture_backend() -> dict[str, Any]:
-    """Check whether tshark/dumpcap packet metadata capture is available."""
+    """Check whether tshark/dumpcap packet metadata capture is installed and permitted."""
     tshark = shutil.which("tshark")
     dumpcap = shutil.which("dumpcap")
+    perms = _check_capture_permissions(dumpcap)
     return {
         "backend": "tshark" if tshark else None,
+        "tool": "tshark" if tshark else None,
         "tshark_path": tshark,
         "dumpcap_path": dumpcap,
         "available": bool(tshark),
         "payload_storage": "none (metadata headers only)",
+        **perms,
     }
 
 

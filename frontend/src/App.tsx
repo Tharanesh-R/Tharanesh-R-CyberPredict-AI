@@ -26,6 +26,7 @@ import { MitrePage } from './pages/MitrePage';
 import { ExplainabilityPage } from './pages/ExplainabilityPage';
 import { ForecastingPage } from './pages/ForecastingPage';
 import { SettingsPage } from './pages/SettingsPage';
+import { AdaptiveDefencePage } from './pages/AdaptiveDefencePage';
 import { fmtTime } from './services/formatters';
 
 interface NavItem {
@@ -50,6 +51,13 @@ const NAV_GROUPS: { label: string; items: NavItem[] }[] = [
       { id: 'detection', label: 'Attack Detection', icon: ShieldAlert, sub: 'Rule-based alerts vs AI model predictions' },
       { id: 'mitre', label: 'MITRE ATT&CK', icon: Grid2x2, sub: 'Evidence-grounded tactics matrix & KB' },
       { id: 'explainability', label: 'Explainability', icon: BrainCircuit, sub: 'SHAP attributions & model saliency' },
+    ],
+  },
+  {
+    label: 'Adaptive Defence',
+    items: [
+      { id: 'intelligence', label: 'Attack Intelligence', icon: ShieldAlert, sub: 'Frequency, patterns, unknown detection & drift' },
+      { id: 'learning', label: 'Autonomous Learning', icon: BrainCircuit, sub: 'Data collection, candidate training, registry & rollback' },
     ],
   },
   {
@@ -109,6 +117,10 @@ const AppShell: React.FC = () => {
         return <ExplainabilityPage />;
       case 'forecast':
         return <ForecastingPage />;
+      case 'intelligence':
+        return <AdaptiveDefencePage initialTab="intelligence" />;
+      case 'learning':
+        return <AdaptiveDefencePage initialTab="learning" />;
       case 'settings':
         return <SettingsPage />;
       default:

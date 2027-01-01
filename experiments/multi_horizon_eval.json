@@ -1,0 +1,52 @@
+{
+  "method": "Chronological Ridge Lag Backtest (CIC-IDS2017 1-min windows)",
+  "train_rows": 1563,
+  "test_rows": 671,
+  "evaluation_context": "experimental_offline_benchmark",
+  "horizons": {
+    "traffic_flow_count": {
+      "t+1m": {
+        "mae": 872.2057,
+        "rmse": 2535.3884,
+        "resid_std": 2532.5957
+      },
+      "t+5m": {
+        "mae": 1220.9125,
+        "rmse": 3210.95,
+        "resid_std": 3209.8947
+      },
+      "t+15m": {
+        "mae": 1720.1132,
+        "rmse": 3655.6745,
+        "resid_std": 3632.7692
+      },
+      "t+30m": {
+        "mae": 1440.7511,
+        "rmse": 3469.0344,
+        "resid_std": 3469.0091
+      }
+    },
+    "attack_ratio": {
+      "t+1m": {
+        "mae": 0.0324,
+        "rmse": 0.0861,
+        "resid_std": 0.086
+      },
+      "t+5m": {
+        "mae": 0.069,
+        "rmse": 0.1508,
+        "resid_std": 0.1497
+      },
+      "t+15m": {
+        "mae": 0.1026,
+        "rmse": 0.199,
+        "resid_std": 0.1965
+      },
+      "t+30m": {
+        "mae": 0.093,
+        "rmse": 0.1918,
+        "resid_std": 0.1913
+      }
+    }
+  }
+}

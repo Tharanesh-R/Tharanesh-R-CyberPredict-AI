@@ -1,0 +1,25 @@
+{
+  "precision": 0.6777,
+  "recall": 0.226,
+  "f1": 0.339,
+  "roc_auc": 0.6217,
+  "pr_auc": 0.5816,
+  "fpr": 0.1075,
+  "fnr": 0.774,
+  "specificity": 0.8925,
+  "val_benign_fpr": 0.02,
+  "threshold": 2.8987,
+  "n_train_benign": 5000,
+  "n_val_benign": 2000,
+  "n_test_benign": 2000,
+  "n_test_attack": 2000,
+  "stage_anomaly_recall": {
+    "Bot_Infiltration": 0.0426,
+    "BruteForce": 0.0,
+    "DoS_DDoS": 0.3719,
+    "Reconnaissance": 0.0,
+    "WebAttack": 0.0
+  },
+  "runtime_seconds": 2.95,
+  "evaluation_context": "experimental_offline_benchmark"
+}

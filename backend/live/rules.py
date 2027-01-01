@@ -44,6 +44,7 @@ class RuleConfig:
     syn_anomaly_min_attempts: int = 10
     syn_anomaly_unanswered_ratio: float = 0.75
     abnormal_bytes_per_sec_threshold: int = 10_000_000
+    icmp_burst_threshold: int = 40
     alert_cooldown_s: float = 30.0
 
     def to_dict(self) -> dict[str, Any]:
@@ -110,6 +111,8 @@ class SuspiciousActivityRuleEngine:
         self._pair_refused: dict[tuple[str, str], collections.deque[tuple[float, int, str]]] = {}
         # src_ip -> deque of (ts, dst_ip, dst_port, flow_id) (UNIQUE flows across all destinations)
         self._src_attempts: dict[str, collections.deque[tuple[float, str, int, str]]] = {}
+        # src_ip -> deque of (ts, dst_ip, proto_name, flow_id) for ICMP burst detection
+        self._icmp_events: dict[str, collections.deque[tuple[float, str, str, str]]] = {}
 
         # Benign RST diagnostics (counted explicitly for transparency, never alerted as attacks)
         self.reset_after_open_ignored = 0
@@ -151,6 +154,7 @@ class SuspiciousActivityRuleEngine:
         self._pair_established.clear()
         self._pair_refused.clear()
         self._src_attempts.clear()
+        self._icmp_events.clear()
         self._alerts.clear()
         self._active_alert_map.clear()
         self._last_alert_ts.clear()
@@ -261,6 +265,7 @@ class SuspiciousActivityRuleEngine:
         reason: str,
         window_capped: bool = False,
         dst_count: int = 1,
+        protocol: str = "TCP",
     ) -> dict[str, Any]:
         last_ts = self._last_alert_ts.get(key)
         existing = self._active_alert_map.get(key)
@@ -270,6 +275,7 @@ class SuspiciousActivityRuleEngine:
         evidence = {
             "rule_name": category,
             "pattern_subtype": pattern_subtype,
+            "protocol": protocol,
             "traffic_direction": direction,
             "distinct_dst_ports": len(distinct_ports),
             "distinct_dst_ips": dst_count,
@@ -290,8 +296,10 @@ class SuspiciousActivityRuleEngine:
             existing["last_seen"] = _utc_iso(ts)
             existing["epoch_ts"] = ts
             existing["resolved_at"] = None
+            existing["protocol"] = protocol
             existing["severity"] = severity
             existing["pattern_subtype"] = pattern_subtype
+            existing["threat_category"] = category
             existing["distinct_dst_ports"] = len(distinct_ports)
             existing["destination_port"] = distinct_ports[0] if len(distinct_ports) == 1 else None
             existing["ports_sample"] = sorted(distinct_ports)[:16]
@@ -315,6 +323,7 @@ class SuspiciousActivityRuleEngine:
             "alert_id": f"RB-{self._alert_seq:04d}",
             "rule_name": category,
             "pattern_subtype": pattern_subtype,
+            "protocol": protocol,
             "traffic_direction": direction,
             "timestamp": _utc_iso(ts),
             "last_seen": _utc_iso(ts),
@@ -324,6 +333,7 @@ class SuspiciousActivityRuleEngine:
             "destination_ip": dst_ip,
             "destination_port": distinct_ports[0] if len(distinct_ports) == 1 else None,
             "detection_category": category,
+            "threat_category": category,
             "severity": severity,
             "distinct_dst_ports": len(distinct_ports),
             "ports_sample": sorted(distinct_ports)[:16],
@@ -349,25 +359,26 @@ class SuspiciousActivityRuleEngine:
 
     def _refresh_pair_alerts(self, pair_key: tuple[str, str], ts: float, cutoff: float) -> None:
         """Keep active pair-scoped alert outcome counters current as SYN+ACK / RST arrive."""
-        ps_key = ("TCP_PORT_SCAN", pair_key[0], pair_key[1], 0)
-        alert = self._active_alert_map.get(ps_key)
-        last_ts = self._last_alert_ts.get(ps_key)
-        if alert is None or last_ts is None or (ts - last_ts) > self.config.port_scan_window_s:
-            return
         est, ref, to_cnt, retrans = self._pair_outcomes(pair_key, ts, cutoff)
-        alert["successful_connections"] = est
-        alert["refused_connections"] = ref
-        alert["rejected_connections"] = ref
-        alert["failed_attempts"] = ref
-        alert["timeout_connections"] = to_cnt
-        alert["syn_retransmits"] = retrans
-        if "evidence" in alert:
-            alert["evidence"]["successful_connections"] = est
-            alert["evidence"]["refused_connections"] = ref
-            alert["evidence"]["rejected_connections"] = ref
-            alert["evidence"]["failed_attempts"] = ref
-            alert["evidence"]["timeout_connections"] = to_cnt
-            alert["evidence"]["syn_retransmits"] = retrans
+        for cat in ("TCP_PORT_SCAN", "HIGH_CONNECTION_FREQUENCY", "FAILED_CONNECTION_BURST"):
+            key = (cat, pair_key[0], pair_key[1], 0)
+            alert = self._active_alert_map.get(key)
+            last_ts = self._last_alert_ts.get(key)
+            if alert is None or last_ts is None or (ts - last_ts) > self.config.port_scan_window_s:
+                continue
+            alert["successful_connections"] = est
+            alert["refused_connections"] = ref
+            alert["rejected_connections"] = ref
+            alert["failed_attempts"] = ref
+            alert["timeout_connections"] = to_cnt
+            alert["syn_retransmits"] = retrans
+            if "evidence" in alert:
+                alert["evidence"]["successful_connections"] = est
+                alert["evidence"]["refused_connections"] = ref
+                alert["evidence"]["rejected_connections"] = ref
+                alert["evidence"]["failed_attempts"] = ref
+                alert["evidence"]["timeout_connections"] = to_cnt
+                alert["evidence"]["syn_retransmits"] = retrans
 
     def observe_packet(
         self,
@@ -379,13 +390,51 @@ class SuspiciousActivityRuleEngine:
         tcp_flags: int,
         flow_id: str,
     ) -> list[str]:
-        """Inspect one TCP packet metadata record using strict handshake state tracking."""
-        if proto != 6 or not tcp_flags:
-            return []
-
+        """Inspect one packet metadata record (TCP handshake state tracking & ICMP burst)."""
         cfg = self.config
         cutoff = ts - cfg.port_scan_window_s
         newly_flagged: list[str] = []
+
+        # ---- ICMP / ICMPv6 high-rate burst or host sweep detection ----
+        if proto in (1, 58):
+            proto_label = "ICMPv6" if proto == 58 else "ICMP"
+            idq = self._icmp_events.setdefault(src_ip, collections.deque(maxlen=self._deque_maxlen))
+            idq.append((ts, dst_ip, proto_label, flow_id))
+            self._prune_deque(idq, cutoff)
+            if len(idq) >= cfg.icmp_burst_threshold:
+                dsts = sorted({d for _, d, _, _ in idq})
+                primary_dst = dsts[0] if len(dsts) == 1 else "MULTIPLE"
+                sev = "HIGH" if (len(idq) >= cfg.icmp_burst_threshold * 2 or len(dsts) >= 5) else "MEDIUM"
+                subtype = "ICMP_HOST_SWEEP" if len(dsts) >= 5 else "ICMP_PACKET_BURST"
+                reason = (
+                    f"{src_ip} generated {len(idq)} {proto_label} packets targeting {len(dsts)} "
+                    f"destination(s) within {int(cfg.port_scan_window_s)}s (threshold={cfg.icmp_burst_threshold})."
+                )
+                self._emit_or_update_alert(
+                    key=("ICMP_BURST", src_ip, primary_dst, 0),
+                    ts=ts,
+                    src_ip=src_ip,
+                    dst_ip=primary_dst,
+                    category="ICMP_BURST",
+                    pattern_subtype=subtype,
+                    severity=sev,
+                    distinct_ports=[],
+                    syn_attempts=0,
+                    syn_retransmits=0,
+                    successful_conns=0,
+                    refused_conns=0,
+                    timeout_conns=0,
+                    reason=reason,
+                    dst_count=len(dsts),
+                    protocol=proto_label,
+                )
+                for _, _, _, fid in idq:
+                    if self._mark_flow_flagged(fid, ts, "ICMP_BURST", reason):
+                        newly_flagged.append(fid)
+            return newly_flagged
+
+        if proto != 6 or not tcp_flags:
+            return []
 
         is_syn_only = bool((tcp_flags & 0x02) and not (tcp_flags & 0x10))
         is_syn_ack = bool((tcp_flags & 0x02) and (tcp_flags & 0x10))
@@ -704,6 +753,7 @@ class SuspiciousActivityRuleEngine:
             refused_conns=0,
             timeout_conns=0,
             reason=reason,
+            protocol="ANY",
         )
 
     def evaluate_syn_anomalies(self, now: float) -> list[str]:
@@ -790,6 +840,16 @@ class SuspiciousActivityRuleEngine:
             self._prune_deque(self._src_attempts[k], cutoff)
             if not self._src_attempts[k]:
                 del self._src_attempts[k]
+        for k in list(self._icmp_events.keys()):
+            self._prune_deque(self._icmp_events[k], cutoff)
+            if not self._icmp_events[k]:
+                del self._icmp_events[k]
+
+        # Reclaim stale per-flow handshake tracking states during long continuous runs
+        state_cutoff = now - max(self.config.port_scan_window_s * 4.0, 180.0)
+        stale_fids = [fid for fid, st in self._flow_states.items() if st["last_ts"] < state_cutoff]
+        for fid in stale_fids:
+            self._flow_states.pop(fid, None)
 
         # Transition inactive alerts cleanly to RESOLVED while preserving history
         for alert in self._alerts:

@@ -244,6 +244,66 @@ export const api = {
   liveMitre: () => fetchJson<LiveMitreResponse>('/live/mitre'),
   liveForecastReadiness: () =>
     fetchJson<LiveForecastReadiness>('/live/forecast-readiness'),
+  liveHealth: () => fetchJson<Record<string, any>>('/live/health'),
+
+  // Adaptive Defence, Intelligence, Drift & Autonomous Learning
+  attacksSummary: (window = '15m') =>
+    fetchJson<Record<string, any>>(`/attacks/summary${buildQuery({ window })}`),
+  attacksFrequency: (window = '1h', bucket_seconds = 60) =>
+    fetchJson<Record<string, any>>(`/attacks/frequency${buildQuery({ window, bucket_seconds })}`),
+  attacksPatterns: (limit = 50) =>
+    fetchJson<Record<string, any>>(`/attacks/patterns${buildQuery({ limit })}`),
+  attacksUnknown: (limit = 100) =>
+    fetchJson<Record<string, any>>(`/attacks/unknown${buildQuery({ limit })}`),
+  attacksEvents: (params?: { limit?: number; state?: string; severity?: string }) =>
+    fetchJson<Record<string, any>>(
+      `/attacks/events${buildQuery({
+        limit: params?.limit ?? 100,
+        state: params?.state,
+        severity: params?.severity,
+      })}`
+    ),
+  driftStatus: () => fetchJson<Record<string, any>>('/drift/status'),
+  driftHistory: (limit = 50) => fetchJson<Record<string, any>>(`/drift/history${buildQuery({ limit })}`),
+  driftEvaluate: () => fetchJson<Record<string, any>>('/drift/evaluate', { method: 'POST' }),
+  forecastAdvanced: (protocol = 'cross_day') =>
+    fetchJson<Record<string, any>>(`/forecast/advanced${buildQuery({ protocol })}`),
+  learningStatus: () => fetchJson<Record<string, any>>('/learning/status'),
+  learningSamples: (verification_status?: string, limit = 100) =>
+    fetchJson<Record<string, any>>(
+      `/learning/samples${buildQuery({ verification_status, limit })}`
+    ),
+  verifyLearningSample: (
+    sample_id: string,
+    body: { verification_status: string; label: string; provenance: string }
+  ) =>
+    fetchJson<Record<string, any>>(`/learning/samples/${encodeURIComponent(sample_id)}/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    }),
+  startLearningTrain: (dataset_id = 'cicids2017', auto_promote = false) =>
+    fetchJson<Record<string, any>>('/learning/train', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dataset_id, auto_promote }),
+      timeoutMs: 30000,
+    }),
+  modelsProduction: () => fetchJson<Record<string, any>>('/models/production'),
+  modelsCompare: () => fetchJson<Record<string, any>>('/models/compare'),
+  modelsDeployments: (limit = 50) =>
+    fetchJson<Record<string, any>>(`/models/deployments${buildQuery({ limit })}`),
+  promoteModel: (model_id: string) =>
+    fetchJson<Record<string, any>>(`/models/promote/${encodeURIComponent(model_id)}`, { method: 'POST' }),
+  rollbackModel: (reason = 'Operator rollback') =>
+    fetchJson<Record<string, any>>('/models/rollback', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason }),
+    }),
+  auditLogs: (limit = 60) => fetchJson<Record<string, any>>(`/audit/logs${buildQuery({ limit })}`),
+  backupStorage: () => fetchJson<Record<string, any>>('/storage/backup', { method: 'POST' }),
+  explainabilityStability: () => fetchJson<Record<string, any>>('/explainability/stability'),
 };
 
 // Re-export formatting helpers so existing imports stay compatible

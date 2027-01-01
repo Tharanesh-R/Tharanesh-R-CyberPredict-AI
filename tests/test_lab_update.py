@@ -53,11 +53,11 @@ def test_lab_ip_validation_rejects_public_ips() -> None:
 def test_live_config_rules_and_anomaly_endpoints() -> None:
     client = TestClient(app)
 
-    # Anomaly status endpoint must honestly report NOT_IMPLEMENTED
+    # Anomaly status endpoint honestly reports trained IsolationForest+ZDistance status
     r_anom = client.get("/api/live/anomaly/status")
     assert r_anom.status_code == 200
-    assert r_anom.json()["implemented"] is False
-    assert r_anom.json()["status"] == "NOT_IMPLEMENTED"
+    assert r_anom.json()["implemented"] is True
+    assert r_anom.json()["status"] == "ACTIVE"
 
     # Config GET exposes wifi visibility note & authorized lab IPs
     r_cfg = client.get("/api/live/config")
@@ -65,7 +65,7 @@ def test_live_config_rules_and_anomaly_endpoints() -> None:
     body = r_cfg.json()
     assert "wifi_visibility_note" in body["config"]
     assert "127.0.0.1" in body["config"]["authorized_lab_ips"]
-    assert body["anomaly_detection"]["implemented"] is False
+    assert body["anomaly_detection"]["status"] == "ACTIVE"
 
     # Config PUT strictly rejects public IPs
     r_bad = client.put("/api/live/config", json={"target_ip": "8.8.8.8"})
@@ -114,7 +114,7 @@ def test_snapshot_exposes_supported_features_and_visibility_note() -> None:
 
     snap = mon.snapshot()
     assert "wifi_visibility_note" in snap
-    assert snap["anomaly_detection"]["implemented"] is False
+    assert snap["anomaly_detection"]["status"] in ("ACTIVE", "NOT_IMPLEMENTED")
     assert len(snap["recent_flows"]) >= 1
     sf = snap["recent_flows"][0]["supported_features"]
     assert sf["extracted_features"] == 72

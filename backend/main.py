@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from contextlib import asynccontextmanager
 
 from backend.api.live_routes import live_router, monitor as live_monitor
+from backend.api.platform_routes import platform_router
 from backend.api.routes import router as api_router
 from backend.app.config import PROJECT_ROOT
 
@@ -57,6 +58,7 @@ app.add_middleware(
 
 app.include_router(api_router)
 app.include_router(live_router)
+app.include_router(platform_router)
 
 FRONTEND_DIST = PROJECT_ROOT / "frontend" / "dist"
 if FRONTEND_DIST.exists():
